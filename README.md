@@ -31,6 +31,15 @@ npm install
 npm run dev
 ```
 
+## API and CORS
+
+The app calls `'/ospzApi/search/zone'` on the same origin.
+
+- In local development, Vite proxies `'/ospzApi'` to `https://carburanti.mise.gov.it` (see `vite.config.js`).
+- In Cloudflare Pages production, the function `functions/ospzApi/[[path]].js` proxies the same route server-side.
+
+This avoids browser-side CORS restrictions without changing frontend API calls.
+
 ### Compile and Minify for Production
 
 ```sh
