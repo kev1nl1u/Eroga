@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet.markercluster'
+import stationMarkerIconUrl from './assets/marker-pin.svg'
 
 const API_URL = '/ospzApi/search/zone'
 const MIN_RADIUS_KM = 1
@@ -14,11 +15,40 @@ const resultsPanelElement = ref(null)
 const map = ref(null)
 const clusterLayer = ref(null)
 const searchLayer = ref(null)
+const lightTileLayer = ref(null)
+const darkTileLayer = ref(null)
+const activeTileLayer = ref(null)
 const mapResizeObserver = ref(null)
 const resizeRafId = ref(null)
 const resizeTimeoutId = ref(null)
 const lastMapSize = ref({ width: 0, height: 0 })
 const markerByStationId = new Map()
+const stationMarkerIcon = L.icon({
+  iconUrl: stationMarkerIconUrl,
+  iconRetinaUrl: stationMarkerIconUrl,
+  iconSize: [36, 52],
+  iconAnchor: [18, 50],
+  popupAnchor: [0, -40],
+  tooltipAnchor: [0, -34],
+})
+
+function getInitialThemePreference() {
+  if (typeof window === 'undefined') {
+    return false
+  }
+
+  const savedTheme = window.localStorage.getItem('theme')
+  if (savedTheme === 'dark') {
+    return true
+  }
+  if (savedTheme === 'light') {
+    return false
+  }
+
+  return window.matchMedia('(prefers-color-scheme: dark)').matches
+}
+
+const isDarkTheme = ref(getInitialThemePreference())
 
 const loading = ref(false)
 const errorMessage = ref('')
@@ -378,25 +408,45 @@ function updateSearchOverlay() {
 
   const safeRadius = normalizedRadius(radius.value)
 
+  // Colori dinamici basati sul tema (Material Design consiglia colori desaturati in dark mode)
+  const strokeColor = isDarkTheme.value ? '#81c784' : '#1d6f56'
+  const fillColor = isDarkTheme.value ? '#a5d6a7' : '#68d1ac'
+  const markerBorder = isDarkTheme.value ? '#1e1e1e' : '#0d3b2e'
+
   const radiusCircle = L.circle([lat, lng], {
     radius: safeRadius * 1000,
-    color: '#1d6f56',
+    color: strokeColor,
     weight: 2,
-    fillColor: '#68d1ac',
+    fillColor: fillColor,
     fillOpacity: 0.14,
     dashArray: '6 6',
   })
 
   const positionMarker = L.circleMarker([lat, lng], {
     radius: 8,
-    color: '#0d3b2e',
-    fillColor: '#1d6f56',
+    color: markerBorder,
+    fillColor: strokeColor,
     fillOpacity: 1,
     weight: 2,
   }).bindTooltip('Posizione di ricerca', { direction: 'top', offset: [0, -8] })
 
   searchLayer.value.addLayer(radiusCircle)
   searchLayer.value.addLayer(positionMarker)
+}
+
+function updateMapTheme() {
+  if (!map.value || !lightTileLayer.value || !darkTileLayer.value) {
+    return
+  }
+
+  const nextLayer = isDarkTheme.value ? darkTileLayer.value : lightTileLayer.value
+
+  if (activeTileLayer.value && map.value.hasLayer(activeTileLayer.value)) {
+    map.value.removeLayer(activeTileLayer.value)
+  }
+
+  nextLayer.addTo(map.value)
+  activeTileLayer.value = nextLayer
 }
 
 function markerForStation(station) {
@@ -407,16 +457,28 @@ function markerForStation(station) {
     return null
   }
 
-  const prices = (station.fuels ?? [])
-    .filter((fuel) => fuelMatchesMode(fuel))
-    .map((fuel) => Number(fuel.price))
-    .filter((price) => Number.isFinite(price))
-  const lowestPrice = prices.length > 0 ? Math.min(...prices) : null
+  const matchingFuels = (station.fuels ?? []).filter((fuel) => {
+    if (!fuelMatchesMode(fuel)) {
+      return false
+    }
+    if (!selectedFuel.value) {
+      return true
+    }
+    return fuel.name === selectedFuel.value
+  })
 
-  const marker = L.marker([lat, lng])
+  const tooltipFuel = matchingFuels
+    .map((fuel) => ({
+      name: fuel.name,
+      price: Number(fuel.price),
+    }))
+    .filter((fuel) => Number.isFinite(fuel.price))
+    .sort((a, b) => a.price - b.price)[0]
+
+  const marker = L.marker([lat, lng], { icon: stationMarkerIcon })
   marker.bindPopup(popupHtml(station), { maxWidth: 340 })
-  if (lowestPrice !== null) {
-    marker.bindTooltip(`€ ${formatPrice(lowestPrice)}`, {
+  if (tooltipFuel) {
+    marker.bindTooltip(`${tooltipFuel.name}: € ${formatPrice(tooltipFuel.price)}`, {
       direction: 'top',
       offset: [0, -12],
       opacity: 0.9,
@@ -840,6 +902,16 @@ function useCurrentPosition() {
   )
 }
 
+watch(isDarkTheme, (dark) => {
+  localStorage.setItem('theme', dark ? 'dark' : 'light')
+  if (dark) {
+    document.documentElement.classList.add('theme-dark')
+  } else {
+    document.documentElement.classList.remove('theme-dark')
+  }
+  updateMapTheme()
+}, { immediate: true })
+
 watch(filteredStations, () => {
   applyMarkers()
 })
@@ -864,7 +936,7 @@ watch(radius, (value) => {
 })
 
 watch(
-  () => [userPosition.value.lat, userPosition.value.lng],
+  () => [userPosition.value.lat, userPosition.value.lng, isDarkTheme.value, radius.value],
   () => {
     updateSearchOverlay()
   },
@@ -883,10 +955,18 @@ onMounted(() => {
     markerZoomAnimation: true,
   }).setView([userPosition.value.lat, userPosition.value.lng], 12)
 
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  lightTileLayer.value = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
-  }).addTo(map.value)
+  })
+
+  darkTileLayer.value = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+    maxZoom: 20,
+    subdomains: 'abcd',
+    attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
+  })
+
+  updateMapTheme()
 
   searchLayer.value = L.layerGroup().addTo(map.value)
   clusterLayer.value = L.markerClusterGroup({
@@ -955,26 +1035,20 @@ onUnmounted(() => {
       }"
     >
       <div class="panel-header">
-        <div class="filters-copy">
-          <h1>Mappa Carburanti</h1>
-          <p class="subtitle">Distributori e prezzi aggiornati dalla fonte MASE/MIMIT.</p>
-        </div>
-
-        <div class="city-search-block">
-          <label>
-            Cerca città (suggerimenti)
-            <input
-              v-model="citySearch"
-              type="text"
-              list="city-suggestions"
-              placeholder="Es. Cremona"
-              @change="applyCitySuggestion(citySearch)"
-            />
-            <datalist id="city-suggestions">
-              <option v-for="city in citySuggestions" :key="city.key" :value="city.label" />
-            </datalist>
-            <small v-if="citySuggestionLoading" class="hint-text">Cerco suggerimenti...</small>
-          </label>
+        <div class="header-top-row">
+          <div class="filters-copy">
+            <h1>Mappa Carburanti</h1>
+            <p class="subtitle">Distributori e prezzi aggiornati dalla fonte MASE/MIMIT.</p>
+          </div>
+          <button 
+            class="theme-toggle icon-btn ghost" 
+            @click="isDarkTheme = !isDarkTheme" 
+            :title="isDarkTheme ? 'Passa al tema chiaro' : 'Passa al tema scuro'"
+          >
+            <span class="material-symbols-rounded theme-toggle-icon" aria-hidden="true">
+              {{ isDarkTheme ? 'light_mode' : 'dark_mode' }}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -1119,6 +1193,65 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+@import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0');
+
+:global(:root) {
+  --app-bg: linear-gradient(130deg, #f9f4e8 0%, #f1f7ff 100%);
+  --text-primary: #152126;
+  --text-secondary: #45535a;
+  --text-meta: #48605d;
+  --text-price: #0f5b44;
+  --text-muted: #6e7f7a;
+  --border-color: rgb(0 0 0 / 0.1);
+  --panel-bg: #fffbf3;
+  --panel-bg-trans: rgb(255 251 243 / 0.94);
+  --input-bg: #ffffff;
+  --input-border: #bfd0cf;
+  --primary: #1d6f56;
+  --primary-light: #57a07d;
+  --on-primary: #ffffff;
+  --error: #b1261a;
+  --card-bg: #ffffff;
+  --card-border: #d6e4e0;
+  --card-bg-hover: #f2fbf7;
+  --chip-bg: #e9f6f1;
+  --chip-border: #cae6dd;
+  --chip-text: #15493c;
+  --tooltip-bg: #102020;
+  --tooltip-text: #fefefe;
+  --grip-color: rgb(16 32 32 / 0.35);
+  --popup-bg: #ffffff;
+}
+
+/* Palette Material Design 3 Dark Theme */
+:global(html.theme-dark) {
+  --app-bg: #121212;
+  --text-primary: rgba(255, 255, 255, 0.87);
+  --text-secondary: rgba(255, 255, 255, 0.60);
+  --text-meta: rgba(255, 255, 255, 0.60);
+  --text-price: #81c784; /* Verde desaturato MD */
+  --text-muted: rgba(255, 255, 255, 0.38);
+  --border-color: rgba(255, 255, 255, 0.12);
+  --panel-bg: #1e1e1e; /* Superficie base scura */
+  --panel-bg-trans: rgba(30, 30, 30, 0.94);
+  --input-bg: #2c2c2c;
+  --input-border: rgba(255, 255, 255, 0.24);
+  --primary: #81c784;
+  --primary-light: #a5d6a7;
+  --on-primary: #121212;
+  --error: #ef5350; /* Rosso desaturato MD */
+  --card-bg: #1e1e1e;
+  --card-border: rgba(255, 255, 255, 0.12);
+  --card-bg-hover: #2c2c2c;
+  --chip-bg: #2e3b38;
+  --chip-border: rgba(255, 255, 255, 0.1);
+  --chip-text: #a5d6a7;
+  --tooltip-bg: #333333;
+  --tooltip-text: #ffffff;
+  --grip-color: rgba(255, 255, 255, 0.3);
+  --popup-bg: #1e1e1e;
+}
+
 :global(html),
 :global(body),
 :global(#app) {
@@ -1130,11 +1263,17 @@ onUnmounted(() => {
 :global(.leaflet-tooltip) {
   border: none;
   border-radius: 999px;
-  background: #102020;
-  color: #fefefe;
+  background: var(--tooltip-bg);
+  color: var(--tooltip-text);
   font-weight: 700;
   padding: 4px 10px;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.22);
+}
+
+:global(.leaflet-popup-content-wrapper),
+:global(.leaflet-popup-tip) {
+  background: var(--popup-bg);
+  color: var(--text-primary);
 }
 
 :global(.popup-card h3) {
@@ -1144,7 +1283,7 @@ onUnmounted(() => {
 
 :global(.popup-card p) {
   margin: 4px 0 10px;
-  color: #5d5d5d;
+  color: var(--text-secondary);
   font-size: 0.82rem;
 }
 
@@ -1161,8 +1300,8 @@ onUnmounted(() => {
   grid-template-columns: 340px 1fr;
   width: 100vw;
   height: 100vh;
-  background: linear-gradient(130deg, #f9f4e8 0%, #f1f7ff 100%);
-  color: #152126;
+  background: var(--app-bg);
+  color: var(--text-primary);
   font-family: 'Manrope', 'Segoe UI', sans-serif;
 }
 
@@ -1174,7 +1313,7 @@ onUnmounted(() => {
   position: relative;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgb(0 0 0 / 0.1);
+  border-right: 1px solid var(--border-color);
   backdrop-filter: blur(6px);
   overflow: hidden;
 }
@@ -1218,7 +1357,7 @@ onUnmounted(() => {
 .results-panel {
   overflow-y: auto;
   padding: 18px;
-  border-top: 1px solid rgb(0 0 0 / 0.1);
+  border-top: 1px solid var(--border-color);
   backdrop-filter: blur(6px);
 }
 
@@ -1235,7 +1374,30 @@ onUnmounted(() => {
   width: 44px;
   height: 5px;
   border-radius: 999px;
-  background: rgb(16 32 32 / 0.35);
+  background: var(--grip-color);
+}
+
+.header-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.theme-toggle {
+  font-size: 1.2rem;
+  padding: 6px 12px;
+  border-radius: 12px;
+}
+
+.theme-toggle-icon {
+  display: block;
+  font-size: 1.35rem;
+  line-height: 1;
+  font-variation-settings:
+    'FILL' 1,
+    'wght' 500,
+    'GRAD' 0,
+    'opsz' 24;
 }
 
 h1 {
@@ -1250,7 +1412,7 @@ h2 {
 
 .subtitle {
   margin: 6px 0 16px;
-  color: #45535a;
+  color: var(--text-secondary);
 }
 
 .filters-grid {
@@ -1259,7 +1421,7 @@ h2 {
 }
 
 .hint-text {
-  color: #45535a;
+  color: var(--text-secondary);
   font-size: 0.78rem;
 }
 
@@ -1273,7 +1435,9 @@ label {
 input,
 select,
 button {
-  border: 1px solid #bfd0cf;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--input-border);
   border-radius: 10px;
   padding: 10px 12px;
   font-size: 0.95rem;
@@ -1282,7 +1446,7 @@ button {
 
 input:focus,
 select:focus {
-  outline: 2px solid #57a07d;
+  outline: 2px solid var(--primary-light);
   border-color: transparent;
 }
 
@@ -1299,8 +1463,8 @@ select:focus {
 }
 
 button {
-  background: #1d6f56;
-  color: white;
+  background: var(--primary);
+  color: var(--on-primary);
   font-weight: 700;
   cursor: pointer;
 }
@@ -1311,8 +1475,9 @@ button:disabled {
 }
 
 button.ghost {
-  background: white;
-  color: #1d6f56;
+  background: transparent;
+  color: var(--primary);
+  border-color: var(--primary);
 }
 
 .status {
@@ -1320,13 +1485,13 @@ button.ghost {
 }
 
 .error {
-  color: #b1261a;
+  color: var(--error);
   font-weight: 600;
 }
 
 .results-subtitle {
   margin: 6px 0 8px;
-  color: #45535a;
+  color: var(--text-secondary);
   font-size: 0.88rem;
 }
 
@@ -1339,7 +1504,7 @@ button.ghost {
 
 .sort-label {
   font-size: 0.78rem;
-  color: #45535a;
+  color: var(--text-secondary);
 }
 
 .results-count {
@@ -1360,16 +1525,16 @@ button.ghost {
   text-align: left;
   display: grid;
   gap: 3px;
-  background: #ffffff;
-  color: #102020;
-  border: 1px solid #d6e4e0;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--card-border);
   border-radius: 12px;
   padding: 10px;
 }
 
 .result-item:hover {
-  border-color: #1d6f56;
-  background: #f2fbf7;
+  border-color: var(--primary);
+  background: var(--card-bg-hover);
 }
 
 .result-title {
@@ -1379,13 +1544,13 @@ button.ghost {
 
 .result-meta {
   font-size: 0.82rem;
-  color: #48605d;
+  color: var(--text-meta);
 }
 
 .result-price {
   font-size: 0.92rem;
   font-weight: 700;
-  color: #0f5b44;
+  color: var(--text-price);
 }
 
 .fuel-overview {
@@ -1395,9 +1560,9 @@ button.ghost {
 }
 
 .fuel-chip {
-  background: #e9f6f1;
-  border: 1px solid #cae6dd;
-  color: #15493c;
+  background: var(--chip-bg);
+  border: 1px solid var(--chip-border);
+  color: var(--chip-text);
   border-radius: 999px;
   padding: 2px 8px;
   font-size: 0.76rem;
@@ -1405,7 +1570,7 @@ button.ghost {
 }
 
 .muted {
-  color: #6e7f7a;
+  color: var(--text-muted);
 }
 
 .map-area {
@@ -1470,7 +1635,7 @@ button.ghost {
     z-index: 2;
     /* Usiamo un colore solido per nascondere il cassetto che ci scivola dietro.
        Questo elimina l'alone scuro della doppia trasparenza */
-    background: #fffbf3;
+    background: var(--panel-bg);
     padding: 10px 16px 12px;
     /* RIMOSSO il box-shadow: era questo a creare l'effetto "taglio" visivo */
     box-shadow: none; 
@@ -1484,7 +1649,7 @@ button.ghost {
     right: 0;
     z-index: 1;
     /* Colore solido identico all'header per una fusione invisibile */
-    background: #fffbf3;
+    background: var(--panel-bg);
     border-radius: 0 0 24px 24px;
     /* Spostiamo l'ombra esclusivamente sul cassetto. 
        Anche da chiuso, sarà la maniglia a proiettare l'ombra per tutto il blocco */
@@ -1561,9 +1726,9 @@ button.ghost {
     height: calc(100dvh - 60px);
     max-height: calc(100dvh - 60px);
     padding: 12px 16px 16px;
-    border-top: 1px solid rgb(0 0 0 / 0.08);
     border-radius: 24px 24px 0 0;
-    background: rgb(255 251 243 / 0.94);
+    background: var(--panel-bg-trans);
+    border-top: 1px solid var(--border-color);
     box-shadow: 0 -18px 40px rgb(17 35 31 / 0.14);
     overflow: hidden;
     transform: translateY(calc(100% - 60px));
