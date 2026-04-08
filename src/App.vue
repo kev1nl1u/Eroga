@@ -1041,6 +1041,7 @@ onUnmounted(() => {
             <p class="subtitle">Distributori e prezzi aggiornati dalla fonte MASE/MIMIT.</p>
           </div>
           <button 
+            v-if="!isMobileViewport"
             class="theme-toggle icon-btn ghost" 
             @click="isDarkTheme = !isDarkTheme" 
             :title="isDarkTheme ? 'Passa al tema chiaro' : 'Passa al tema scuro'"
@@ -1049,6 +1050,23 @@ onUnmounted(() => {
               {{ isDarkTheme ? 'light_mode' : 'dark_mode' }}
             </span>
           </button>
+        </div>
+
+        <div class="city-search-block">
+          <label>
+            Cerca citta
+            <input
+              v-model="citySearch"
+              type="text"
+              list="city-suggestions"
+              placeholder="Es. Mantova"
+              @change="applyCitySuggestion(citySearch)"
+            />
+            <datalist id="city-suggestions">
+              <option v-for="city in citySuggestions" :key="city.key" :value="city.label" />
+            </datalist>
+            <small v-if="citySuggestionLoading" class="hint-text">Cerco suggerimenti...</small>
+          </label>
         </div>
       </div>
 
@@ -1114,6 +1132,18 @@ onUnmounted(() => {
               Distributori visibili: <strong>{{ visibleCount }}</strong>
             </p>
             <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
+
+            <div v-if="isMobileViewport" class="mobile-theme-toggle-row">
+              <button
+                class="theme-toggle icon-btn ghost"
+                @click="isDarkTheme = !isDarkTheme"
+                :title="isDarkTheme ? 'Passa al tema chiaro' : 'Passa al tema scuro'"
+              >
+                <span class="material-symbols-rounded theme-toggle-icon" aria-hidden="true">
+                  {{ isDarkTheme ? 'light_mode' : 'dark_mode' }}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -1398,6 +1428,11 @@ onUnmounted(() => {
     'wght' 500,
     'GRAD' 0,
     'opsz' 24;
+}
+
+.mobile-theme-toggle-row {
+  display: flex;
+  justify-content: flex-end;
 }
 
 h1 {
