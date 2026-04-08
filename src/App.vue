@@ -162,6 +162,16 @@ const uniqueFuelNames = computed(() => {
   return [...names].sort((a, b) => a.localeCompare(b, 'it'))
 })
 
+const selectedFuelSortLabel = computed(() => {
+  const fuelName = String(selectedFuel.value ?? '').trim().toLowerCase()
+
+  if (!fuelName) {
+    return 'Prezzo carburante selezionato'
+  }
+
+  return `Prezzo minimo ${fuelName} (selezionato)`
+})
+
 const filteredStations = computed(() => {
   const text = query.value.trim().toLowerCase()
   const max = Number(maxPrice.value)
@@ -348,7 +358,7 @@ function fuelMatchesMode(fuel) {
   return true
 }
 
-function getStationCity(station) {
+function getStationCity(station) { // Ritorna quasi sempre n/d
   const directCity =
     station.city ?? station.municipality ?? station.comune ?? station.town ?? station.locality
   if (directCity) {
@@ -385,7 +395,7 @@ function popupHtml(station) {
   return `
     <div class="popup-card">
       <h3>${station.name}</h3>
-      <p>${station.brand ?? 'Brand n/d'} · ${getStationCity(station)} · ${Number(
+      <p>${station.brand ?? 'Brand n/d'} · ${Number(
         station.distance ?? 0,
       ).toFixed(2)} km</p>
       <div class="popup-list">${fuels || '<em>Nessun prezzo disponibile</em>'}</div>
@@ -1125,7 +1135,6 @@ onUnmounted(() => {
               <button @click="fetchStations" :disabled="loading">
                 {{ loading ? 'Caricamento...' : 'Aggiorna dati' }}
               </button>
-              <button class="ghost" @click="useCurrentPosition">Usa la mia posizione</button>
             </div>
 
             <p class="status">
@@ -1161,8 +1170,18 @@ onUnmounted(() => {
     </aside>
 
     <section class="content-area">
-      <section ref="mapElement" class="map-area" />
+      
+      <div class="map-wrapper">
+        <section ref="mapElement" class="map-area" />
 
+        <button 
+          class="fab-location" 
+          @click="useCurrentPosition" 
+          title="Centra sulla mia posizione"
+        >
+          <span class="material-symbols-rounded" aria-hidden="true">my_location</span>
+        </button>
+      </div>
       <aside
         ref="resultsPanelElement"
         class="results-panel"
@@ -1185,8 +1204,7 @@ onUnmounted(() => {
               Ordina per
               <select v-model="resultsSort">
                 <option value="distance">Distanza</option>
-                <option value="fuel-price">Prezzo carburante selezionato</option>
-                <option value="lowest-price">Prezzo minimo</option>
+                <option value="fuel-price">{{ selectedFuelSortLabel }}</option>
               </select>
             </label>
           </div>
@@ -1201,7 +1219,7 @@ onUnmounted(() => {
           <li v-for="item in resultItems" :key="item.id">
             <button class="result-item" @click="focusStation(item.id)">
               <span class="result-title">{{ item.name }}</span>
-              <span class="result-meta">{{ item.brand }} · {{ item.city }}</span>
+              <span class="result-meta">{{ item.brand }}</span>
               <span class="result-meta">{{ formatDistance(item.distance) }} km</span>
 
               <div v-if="item.fuelOverview.length > 0" class="fuel-overview">
@@ -1493,7 +1511,6 @@ select:focus {
 .actions {
   margin-top: 14px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
@@ -1608,10 +1625,49 @@ button.ghost {
   color: var(--text-muted);
 }
 
+.map-wrapper {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden; /* FONDAMENTALE: confina gli elementi al suo interno */
+  z-index: 10;
+}
+
 .map-area {
   width: 100%;
   height: 100%;
   min-height: 0;
+  z-index: 1; 
+}
+
+.fab-location {
+  position: absolute;
+  bottom: 30px; /* Alzato un po' per non coprire il logo Leaflet */
+  right: 24px;
+  z-index: 1000;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--panel-bg);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s;
+}
+
+.fab-location:hover {
+  background: var(--card-bg-hover);
+  transform: scale(1.05);
+}
+
+.fab-location .material-symbols-rounded {
+  font-size: 24px;
 }
 
 @media (max-width: 960px) {
@@ -1744,10 +1800,18 @@ button.ghost {
     height: 100%;
   }
 
-  .map-area {
+  .map-wrapper {
     position: absolute;
     inset: 0;
     z-index: 1;
+  }
+
+  .fab-location {
+    /* 60px (altezza base cassetto risultati chiuso) + 24px di margine = 84px */
+    bottom: 84px; 
+    right: 16px;
+    /* Su mobile l'ombra un po' più marcata aiuta la visibilità sulla mappa */
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2); 
   }
 
   .results-panel {
