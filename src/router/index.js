@@ -6,13 +6,18 @@ const router = createRouter({
     {
       path: '/',
       name: 'home',
-      component: () => import('../views/HomeView.vue'),
+      component: () => import('../views/MapView.vue'),
     },
     {
       path: '/route',
       name: 'route',
       component: () => import('../views/RouteMap.vue'),
     },
+    {
+      path: '/map',
+      name: 'map',
+      component: () => import('../views/MapView.vue'),
+    }
   ],
 })
 
