@@ -305,6 +305,7 @@ const mobileResultsPanelStyle = computed(() => {
 })
 
 const forceFiltersMinimization = computed(() => isMobileViewport.value && mobileResultsOpen.value)
+const forceResultsMinimization = computed(() => isMobileViewport.value && mobileFiltersOpen.value)
 
 function formatPrice(price) {
   return Number(price).toLocaleString('it-IT', {
@@ -1193,7 +1194,10 @@ onUnmounted(() => {
       <aside
         ref="resultsPanelElement"
         class="results-panel"
-        :class="{ 'is-open': !isMobileViewport || mobileResultsOpen }"
+        :class="{ 
+          'is-open': !isMobileViewport || mobileResultsOpen,
+          'is-minimized': forceResultsMinimization 
+        }"
         :style="mobileResultsPanelStyle"
       >
         <div

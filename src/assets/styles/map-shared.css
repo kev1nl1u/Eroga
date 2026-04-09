@@ -641,6 +641,12 @@ button.ghost {
     font-size: 0.72rem;
   }
 
+  .results-panel.is-minimized {
+    transform: translateY(110%); 
+    pointer-events: none;
+    box-shadow: none; /* Rimuove l'alone scuro mentre è nascosto */
+  }
+
   .results-head {
     display: flex;
     align-items: center;

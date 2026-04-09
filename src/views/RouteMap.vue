@@ -2,7 +2,7 @@
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet.markercluster'
-import stationMarkerIconUrl from '../assets/marker-pin.svg' // Assicurati che il percorso sia corretto
+import stationMarkerIconUrl from '../assets/marker-pin.svg'
 import ThemeToggle from '../components/common/ThemeToggle.vue'
 import MapsDirectionsButton from '../components/common/MapsDirectionsButton.vue'
 
@@ -11,12 +11,29 @@ const MOBILE_BREAKPOINT = 960
 
 // Mappa e layer
 const mapElement = ref(null)
+const filtersPanelElement = ref(null)
+const resultsPanelElement = ref(null)
 const map = ref(null)
 const clusterLayer = ref(null)
 const searchLayer = ref(null)
 const lightTileLayer = ref(null)
 const darkTileLayer = ref(null)
 const activeTileLayer = ref(null)
+
+// Gestione ridimensionamento e swipe
+const mapResizeObserver = ref(null)
+const resizeRafId = ref(null)
+const resizeTimeoutId = ref(null)
+const lastMapSize = ref({ width: 0, height: 0 })
+
+// Swipe state
+const mobileFiltersOpen = ref(false)
+const mobileResultsOpen = ref(false)
+const mobileFiltersDragOffset = ref(null)
+const mobileResultsDragOffset = ref(null)
+const activePanelDrag = ref({ panel: null, startY: 0, baseOffset: 0, moved: false })
+let viewportMediaQuery = null
+let ignorePanelToggleUntil = { filters: 0, results: 0 }
 
 // Tema
 function getInitialThemePreference() {
@@ -35,14 +52,14 @@ const isMobileViewport = ref(false)
 const stations = ref([])
 const markerByStationId = new Map()
 
-// Stato Percorso (Nuovo)
+// Stato Percorso
 const routeStartLabel = ref('')
 const routeEndLabel = ref('')
-const routeStart = ref(null) // { lat, lng }
-const routeEnd = ref(null) // { lat, lng }
-const routeCoordinates = ref([]) // Array di [lat, lng]
-const activeSearchInput = ref('start') // 'start' o 'end'
-const routeRadius = ref(2) // Default a 2km
+const routeStart = ref(null)
+const routeEnd = ref(null)
+const routeCoordinates = ref([])
+const activeSearchInput = ref('start')
+const routeRadius = ref(2)
 const MIN_RADIUS_KM = 1
 const MAX_RADIUS_KM = 10
 
@@ -56,10 +73,10 @@ function normalizedRadius(value) {
 const selectedFuel = ref('')
 const fuelMode = ref('all')
 const maxPrice = ref('')
-const resultsSort = ref('fuel-price') // Default al prezzo per il viaggio
+const resultsSort = ref('fuel-price')
 
 // Stato Suggerimenti Città
-const citySearch = ref('') // Usato per triggerare la ricerca
+const citySearch = ref('')
 const citySuggestions = ref([])
 const citySuggestionLoading = ref(false)
 let citySearchTimer = null
@@ -71,7 +88,6 @@ function normalizeText(value) {
   return String(value ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 }
 
-// Distanza Haversine per campionare il percorso
 function distanceKm(lat1, lon1, lat2, lon2) {
   const R = 6371;
   const dLat = (lat2 - lat1) * Math.PI / 180;
@@ -81,6 +97,164 @@ function distanceKm(lat1, lon1, lat2, lon2) {
             Math.sin(dLon/2) * Math.sin(dLon/2);
   return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a)));
 }
+
+// --- LOGICA PANNELLI MOBILE (SWIPE) ---
+const mobileFiltersPanelStyle = computed(() => {
+  if (!isMobileViewport.value || mobileFiltersDragOffset.value === null) return null
+  return { transform: `translateY(${mobileFiltersDragOffset.value}px)` }
+})
+
+const mobileResultsPanelStyle = computed(() => {
+  if (!isMobileViewport.value || mobileResultsDragOffset.value === null) return null
+  return { transform: `translateY(${mobileResultsDragOffset.value}px)` }
+})
+
+const forceFiltersMinimization = computed(() => isMobileViewport.value && mobileResultsOpen.value)
+const forceResultsMinimization = computed(() => isMobileViewport.value && mobileFiltersOpen.value)
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function filtersClosedOffset() {
+  const drawer = filtersPanelElement.value
+  if (!drawer) return 0
+  const drawerHeight = drawer.offsetHeight
+  const grip = drawer.querySelector('.panel-grip-drawer')
+  const gripHeight = grip ? grip.offsetHeight : 22
+  return -(drawerHeight - gripHeight)
+}
+
+function resultsClosedOffset() {
+  const panelHeight = resultsPanelElement.value?.offsetHeight ?? 0
+  return Math.max(0, panelHeight - 60)
+}
+
+function syncViewportMode() {
+  const nextIsMobile = viewportMediaQuery ? viewportMediaQuery.matches : window.innerWidth <= MOBILE_BREAKPOINT
+  isMobileViewport.value = nextIsMobile
+  if (nextIsMobile) {
+    mobileFiltersOpen.value = false
+    mobileResultsOpen.value = false
+  } else {
+    mobileFiltersOpen.value = true
+    mobileResultsOpen.value = true
+  }
+  mobileFiltersDragOffset.value = null
+  mobileResultsDragOffset.value = null
+  scheduleMapInvalidate()
+}
+
+function startMobileSwipe(panel, event) {
+  if (!isMobileViewport.value) return
+  const touch = event.touches?.[0]
+  if (!touch) return
+
+  const baseOffset = panel === 'filters'
+    ? (mobileFiltersOpen.value ? 0 : filtersClosedOffset())
+    : (mobileResultsOpen.value ? 0 : resultsClosedOffset())
+
+  activePanelDrag.value = { panel, startY: touch.clientY, baseOffset, moved: false }
+
+  if (panel === 'filters') mobileFiltersDragOffset.value = baseOffset
+  else mobileResultsDragOffset.value = baseOffset
+}
+
+function moveMobileSwipe(panel, event) {
+  const touch = event.touches?.[0]
+  if (!touch) return
+
+  const dragState = activePanelDrag.value
+  if (!dragState.panel || dragState.panel !== panel) return
+
+  const deltaY = touch.clientY - dragState.startY
+  const hasMoved = dragState.moved || Math.abs(deltaY) > 2
+  activePanelDrag.value = { ...dragState, moved: hasMoved }
+
+  if (panel === 'filters') {
+    const minOffset = filtersClosedOffset()
+    mobileFiltersDragOffset.value = clamp(dragState.baseOffset + deltaY, minOffset, 0)
+    return
+  }
+
+  const maxOffset = resultsClosedOffset()
+  mobileResultsDragOffset.value = clamp(dragState.baseOffset + deltaY, 0, maxOffset)
+}
+
+function endMobileSwipe(panel) {
+  const dragState = activePanelDrag.value
+  if (!dragState.panel || dragState.panel !== panel) return
+
+  if (panel === 'filters') {
+    const minOffset = filtersClosedOffset()
+    const finalOffset = mobileFiltersDragOffset.value ?? dragState.baseOffset
+    mobileFiltersOpen.value = finalOffset > minOffset / 2
+    mobileFiltersDragOffset.value = null
+    if (mobileFiltersOpen.value) {
+      mobileResultsOpen.value = false
+      mobileResultsDragOffset.value = null
+    }
+  } else {
+    const maxOffset = resultsClosedOffset()
+    const finalOffset = mobileResultsDragOffset.value ?? dragState.baseOffset
+    mobileResultsOpen.value = finalOffset < maxOffset / 2
+    mobileResultsDragOffset.value = null
+    if (mobileResultsOpen.value) {
+      mobileFiltersOpen.value = false
+      mobileFiltersDragOffset.value = null
+    }
+  }
+
+  if (dragState.moved) {
+    ignorePanelToggleUntil = { ...ignorePanelToggleUntil, [panel]: Date.now() + 250 }
+  }
+
+  activePanelDrag.value = { panel: null, startY: 0, baseOffset: 0, moved: false }
+}
+
+function toggleMobilePanel(panel) {
+  if (Date.now() < (ignorePanelToggleUntil[panel] ?? 0)) return
+
+  if (panel === 'filters') {
+    mobileFiltersOpen.value = !mobileFiltersOpen.value
+    mobileFiltersDragOffset.value = null
+    if (mobileFiltersOpen.value) {
+      mobileResultsOpen.value = false
+      mobileResultsDragOffset.value = null
+    }
+    return
+  }
+
+  mobileResultsOpen.value = !mobileResultsOpen.value
+  mobileResultsDragOffset.value = null
+  if (mobileResultsOpen.value) {
+    mobileFiltersOpen.value = false
+    mobileFiltersDragOffset.value = null
+  }
+}
+
+function scheduleMapInvalidate() {
+  if (!map.value || !mapElement.value) return
+
+  const currentWidth = mapElement.value.clientWidth
+  const currentHeight = mapElement.value.clientHeight
+  const hasSizeChanged = currentWidth !== lastMapSize.value.width || currentHeight !== lastMapSize.value.height
+
+  if (!hasSizeChanged) return
+
+  lastMapSize.value = { width: currentWidth, height: currentHeight }
+
+  if (resizeRafId.value !== null) cancelAnimationFrame(resizeRafId.value)
+  resizeRafId.value = requestAnimationFrame(() => {
+    if (map.value) map.value.invalidateSize({ pan: false, animate: false })
+  })
+
+  if (resizeTimeoutId.value !== null) clearTimeout(resizeTimeoutId.value)
+  resizeTimeoutId.value = setTimeout(() => {
+    if (map.value) map.value.invalidateSize({ pan: false, animate: false })
+  }, 120)
+}
+
 
 // --- LOGICA SUGGERIMENTI CITTÀ ---
 async function fetchCitySuggestions(searchText) {
@@ -127,7 +301,6 @@ function applyCitySuggestion(selectedLabel) {
 }
 
 // --- MOTORE DI ROUTING E FETCH ---
-// --- MOTORE DI ROUTING E FETCH ---
 async function calculateRouteAndFetch() {
   if (!routeStart.value || !routeEnd.value) {
     errorMessage.value = "Seleziona sia partenza che destinazione dalle tendine."
@@ -138,8 +311,14 @@ async function calculateRouteAndFetch() {
   errorMessage.value = ''
   stations.value = []
 
+  // Su mobile, quando avviamo la ricerca minimizziamo il pannello dei filtri 
+  // per mostrare il percorso sulla mappa, così l'utente sa che l'app sta caricando.
+  if (isMobileViewport.value) {
+    mobileFiltersOpen.value = false
+    mobileFiltersDragOffset.value = null
+  }
+
   try {
-    // 1. Ottieni il percorso da OSRM (lng,lat)
     const startStr = `${routeStart.value.lng},${routeStart.value.lat}`
     const endStr = `${routeEnd.value.lng},${routeEnd.value.lat}`
     const osrmUrl = `https://router.project-osrm.org/route/v1/driving/${startStr};${endStr}?overview=full&geometries=geojson`
@@ -148,18 +327,12 @@ async function calculateRouteAndFetch() {
     const data = await res.json()
     if (data.code !== 'Ok') throw new Error('Impossibile calcolare il percorso su strada.')
 
-    // 2. Estrai coordinate e converti in [lat, lng] per Leaflet
     const coords = data.routes[0].geometry.coordinates
     routeCoordinates.value = coords.map(c => [c[1], c[0]])
 
-    // 3. Campiona i punti (uno ogni ~15km per coprire con raggio 10km)
     const safeRadius = normalizedRadius(routeRadius.value)
-    
-    // Calcoliamo lo step dinamicamente (es. raggio 5km -> step 7.5km).
-    // Usiamo max(2, ...) per evitare di fare troppe chiamate se l'utente mette raggio 1km su 500km di strada.
     const samplingStep = Math.max(2, safeRadius * 1.5)
 
-    // 3. Campiona i punti dinamicamente per evitare "buchi" di ricerca
     const sampledPoints = []
     let lastPoint = routeCoordinates.value[0]
     sampledPoints.push({ lat: lastPoint[0], lng: lastPoint[1] })
@@ -172,11 +345,9 @@ async function calculateRouteAndFetch() {
         lastPoint = pt
       }
     }
-    // Aggiungi destinazione esatta
     const finalPt = routeCoordinates.value[routeCoordinates.value.length - 1]
     sampledPoints.push({ lat: finalPt[0], lng: finalPt[1] })
 
-    // 4. Fetch multipla per bypassare i limiti del Database
     const allStationsMap = new Map() 
 
     const fetchPromises = sampledPoints.map(pt => 
@@ -185,17 +356,15 @@ async function calculateRouteAndFetch() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           points: [pt], 
-          radius: safeRadius, // Usiamo il raggio scelto dall'utente
+          radius: safeRadius, 
         }),
       })
       .then(r => r.ok ? r.json() : null)
       .catch(() => null)
     )
 
-    // Aspettiamo che tutte le chiamate simultanee abbiano finito
     const responses = await Promise.all(fetchPromises)
 
-    // Uniamo tutti i risultati scartando i doppioni
     responses.forEach(payload => {
       if (payload && payload.success && payload.results) {
         payload.results.forEach(station => {
@@ -204,25 +373,31 @@ async function calculateRouteAndFetch() {
       }
     })
 
-    // Salviamo i risultati finali per mostrarli nella UI
     stations.value = Array.from(allStationsMap.values())
 
     if (stations.value.length === 0) {
       throw new Error('Nessun distributore trovato lungo il percorso.')
     }
 
-    // 5. Aggiorna mappa
     updateSearchOverlay()
     applyMarkers()
 
-    // 6. Centra la mappa su tutto il viaggio
     if (map.value && routeCoordinates.value.length > 0) {
       const bounds = L.polyline(routeCoordinates.value).getBounds()
       map.value.fitBounds(bounds, { padding: [40, 40] })
     }
+    
+    // Una volta trovati i risultati, su mobile apriamo il pannello risultati in basso
+    if (isMobileViewport.value) {
+      mobileResultsOpen.value = true
+    }
 
   } catch (err) {
     errorMessage.value = err.message
+    // In caso di errore, riapriamo i filtri su mobile per far vedere il messaggio
+    if (isMobileViewport.value) {
+       mobileFiltersOpen.value = true
+    }
   } finally {
     loading.value = false
   }
@@ -236,7 +411,6 @@ function updateSearchOverlay() {
   if (routeCoordinates.value.length > 0) {
     const strokeColor = isDarkTheme.value ? '#81c784' : '#1d6f56'
     
-    // Disegna la linea del percorso
     const routeLine = L.polyline(routeCoordinates.value, {
       color: strokeColor,
       weight: 6,
@@ -244,7 +418,6 @@ function updateSearchOverlay() {
       dashArray: '10 10'
     })
     
-    // Marker per Partenza e Arrivo
     const startPoint = routeCoordinates.value[0]
     const endPoint = routeCoordinates.value[routeCoordinates.value.length - 1]
     
@@ -317,12 +490,9 @@ function focusStation(stationId) {
     return
   }
 
-  // Chiediamo al cluster di espandersi per mostrare il marker (se raggruppato)
   clusterLayer.value.zoomToShowLayer(marker, () => {
     const point = marker.getLatLng()
-    // Centriamo la mappa facendo uno zoom adeguato
     map.value.setView(point, Math.max(map.value.getZoom(), 14), { animate: true })
-    // Apriamo il fumetto col prezzo
     marker.openPopup()
   })
 }
@@ -337,7 +507,7 @@ const resultItems = computed(() => {
       ...station,
       lowestPrice: prices.length > 0 ? Math.min(...prices) : Number.POSITIVE_INFINITY
     }
-  }).sort((a, b) => a.lowestPrice - b.lowestPrice) // Ordina sempre dal più economico lungo il viaggio
+  }).sort((a, b) => a.lowestPrice - b.lowestPrice) 
 })
 
 const uniqueFuelNames = computed(() => {
@@ -380,8 +550,9 @@ watch(routeEndLabel, (val) => {
 watch(filteredStations, applyMarkers)
 
 onMounted(() => {
-  isMobileViewport.value = window.innerWidth <= MOBILE_BREAKPOINT
-  window.addEventListener('resize', () => isMobileViewport.value = window.innerWidth <= MOBILE_BREAKPOINT)
+  viewportMediaQuery = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT}px)`)
+  syncViewportMode()
+  viewportMediaQuery.addEventListener('change', syncViewportMode)
 
   map.value = L.map(mapElement.value).setView([41.9028, 12.4964], 6) // Centro Italia default
 
@@ -394,24 +565,31 @@ onMounted(() => {
   searchLayer.value = L.layerGroup().addTo(map.value)
   clusterLayer.value = L.markerClusterGroup({ chunkedLoading: true })
   map.value.addLayer(clusterLayer.value)
+
+  mapResizeObserver.value = new ResizeObserver(() => scheduleMapInvalidate())
+  if (mapElement.value) mapResizeObserver.value.observe(mapElement.value)
 })
 
 onUnmounted(() => {
-  if (citySearchTimer) {
-    clearTimeout(citySearchTimer)
-  }
-  if (cityAbortController) {
-    cityAbortController.abort()
-  }
-  if (map.value) {
-    map.value.remove()
-  }
+  if (viewportMediaQuery) viewportMediaQuery.removeEventListener('change', syncViewportMode)
+  if (citySearchTimer) clearTimeout(citySearchTimer)
+  if (cityAbortController) cityAbortController.abort()
+  if (mapResizeObserver.value) mapResizeObserver.value.disconnect()
+  if (resizeRafId.value !== null) cancelAnimationFrame(resizeRafId.value)
+  if (resizeTimeoutId.value !== null) clearTimeout(resizeTimeoutId.value)
+  if (map.value) map.value.remove()
 })
 </script>
 
 <template>
-  <main class="app-root">
-    <aside class="filters-panel">
+  <main class="app-root" :class="{ 'is-mobile': isMobileViewport }">
+    <aside 
+      class="filters-panel"
+      :class="{ 
+        'is-open': !isMobileViewport || mobileFiltersOpen,
+        'is-minimized': forceFiltersMinimization
+      }"
+    >
       <div class="panel-header">
         <div class="header-top-row">
           <div class="filters-copy">
@@ -419,13 +597,18 @@ onUnmounted(() => {
             <p class="subtitle">Trova i distributori più economici sul tuo tragitto.</p>
           </div>
           <ThemeToggle
+            v-if="!isMobileViewport"
             :dark="isDarkTheme"
             @toggle="isDarkTheme = !isDarkTheme"
           />
         </div>
       </div>
 
-      <div class="filters-drawer">
+      <div 
+        class="filters-drawer"
+        ref="filtersPanelElement"
+        :style="mobileFiltersPanelStyle"
+      >
         <div class="filters-scroll-content">
           <div class="filters-body">
             
@@ -507,9 +690,26 @@ onUnmounted(() => {
               </RouterLink>
             </div>
 
-            
             <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
+
+            <div v-if="isMobileViewport" class="mobile-theme-toggle-row">
+              <ThemeToggle
+                :dark="isDarkTheme"
+                @toggle="isDarkTheme = !isDarkTheme"
+              />
+            </div>
           </div>
+        </div>
+
+        <div
+          v-if="isMobileViewport"
+          class="panel-grip panel-grip-drawer"
+          @click.stop="toggleMobilePanel('filters')"
+          @touchstart.passive="startMobileSwipe('filters', $event)"
+          @touchmove.prevent="moveMobileSwipe('filters', $event)"
+          @touchend="endMobileSwipe('filters')"
+        >
+          <span class="grip-bar"></span>
         </div>
       </div>
     </aside>
@@ -519,12 +719,32 @@ onUnmounted(() => {
         <section ref="mapElement" class="map-area" />
       </div>
 
-      <aside class="results-panel">
-        <div class="results-head">
-          <h2>Risultati lungo il percorso</h2>
-          <span class="results-count"><strong>{{ resultItems.length }}</strong> trovati</span>
+      <aside 
+        ref="resultsPanelElement"
+        class="results-panel"
+        :class="{ 
+          'is-open': !isMobileViewport || mobileResultsOpen,
+          'is-minimized': forceResultsMinimization 
+        }"
+        :style="mobileResultsPanelStyle"
+      >
+        <div
+          class="panel-header panel-header-bottom"
+          @touchstart.passive="startMobileSwipe('results', $event)"
+          @touchmove.prevent="moveMobileSwipe('results', $event)"
+          @touchend="endMobileSwipe('results')"
+        >
+          <div class="panel-grip panel-grip-bottom" @click.stop="toggleMobilePanel('results')">
+            <span class="grip-bar"></span>
+          </div>
+          <div class="results-head">
+            <div>
+              <h2>Risultati lungo il percorso</h2>
+              <p class="results-subtitle">Ordinati automaticamente dal più economico.</p>
+              <span class="results-count"><strong>{{ resultItems.length }}</strong> trovati</span>
+            </div>
+          </div>
         </div>
-        <p class="results-subtitle">Ordinati automaticamente dal più economico.</p>
 
         <ul class="results-list">
           <li v-for="item in resultItems" :key="item.id">
