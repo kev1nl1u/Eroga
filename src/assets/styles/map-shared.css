@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,500,1,0');
+@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap');
 
 :global(:root) {
   --app-bg: linear-gradient(130deg, #f9f4e8 0%, #f1f7ff 100%);
@@ -124,6 +125,53 @@
 
 .city-search-block {
   margin-bottom: 12px;
+}
+
+.city-search-input-wrap {
+  position: relative;
+}
+
+.city-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 200;
+  background: var(--panel-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.14);
+  overflow: hidden;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.city-dropdown-item {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 0.83rem;
+  color: var(--text-primary);
+  cursor: pointer;
+  font-weight: 400;
+  font-family: inherit;
+  transition: background 0.12s ease;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.city-dropdown-item:last-child {
+  border-bottom: none;
+}
+
+.city-dropdown-item:hover {
+  background: var(--card-bg-hover);
+  color: var(--primary);
 }
 
 .filters-body {
@@ -349,10 +397,15 @@ button.ghost {
 
 .results-head {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin-bottom: 10px;
+}
+
+.results-head-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
 }
 
 .sort-label {
@@ -648,10 +701,7 @@ button.ghost {
   }
 
   .results-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 6px;
   }
 
   .results-list {
@@ -740,4 +790,439 @@ button.ghost {
 
 .maps-quick-btn .material-symbols-rounded {
   font-size: 20px;
+}
+
+/* ─────────────────────────────────────────
+   UI IMPROVEMENTS
+───────────────────────────────────────── */
+
+.filter-field {
+  display: grid;
+  gap: 6px;
+}
+
+.filter-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+/* Segmented control */
+.seg-control {
+  display: flex;
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.seg-control button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: 7px;
+  padding: 7px 4px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+  font-family: inherit;
+  line-height: 1;
+  box-shadow: none;
+}
+
+.seg-control button.is-active {
+  background: var(--primary);
+  color: var(--on-primary);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+}
+
+.seg-control button:not(.is-active):hover {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--text-primary);
+}
+
+/* Range slider (radius) */
+.radius-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.range-slider {
+  flex: 1;
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(
+    to right,
+    var(--primary) 0%,
+    var(--primary) calc((var(--val, 5) - 1) / 9 * 100%),
+    var(--input-border) calc((var(--val, 5) - 1) / 9 * 100%),
+    var(--input-border) 100%
+  );
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+  min-width: 0;
+}
+
+.range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  border: 2.5px solid var(--panel-bg);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.range-slider:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.3);
+}
+
+.range-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 1px 6px rgb(0 0 0 / 0.25);
+  cursor: pointer;
+  border: 2.5px solid var(--panel-bg);
+}
+
+.range-slider:focus-visible {
+  outline: 2px solid var(--primary-light);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+.radius-value {
+  font-weight: 800;
+  font-size: 0.88rem;
+  color: var(--primary);
+  min-width: 36px;
+  text-align: right;
+  letter-spacing: -0.02em;
+}
+
+/* Advanced (lat/lng) collapsible */
+.advanced-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 4px 0 2px;
+  user-select: none;
+  border-radius: 6px;
+}
+
+.advanced-toggle .material-symbols-rounded {
+  font-size: 18px;
+  transition: transform 0.2s ease;
+  font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+}
+
+.advanced-toggle .rotated {
+  transform: rotate(180deg);
+}
+
+.advanced-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.advanced-grid label {
+  min-width: 0;
+}
+
+.advanced-grid input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-size: 0.82rem;
+}
+
+/* Map loading overlay */
+.map-loading-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(0 0 0 / 0.06);
+  backdrop-filter: blur(1.5px);
+  pointer-events: none;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.spinner {
+  width: 38px;
+  height: 38px;
+  border: 3px solid var(--panel-bg);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+/* Skeleton loading cards */
+@keyframes shimmer {
+  0%   { background-position: -200% 0; }
+  100% { background-position:  200% 0; }
+}
+
+.skeleton-card {
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.skel {
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--card-border) 25%,
+    color-mix(in srgb, var(--card-border) 55%, var(--panel-bg)) 50%,
+    var(--card-border) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+.skel-title  { height: 14px; width: 60%; }
+.skel-meta   { height: 11px; width: 40%; }
+.skel-chips  { height: 22px; width: 85%; border-radius: 999px; }
+
+/* Empty state */
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 16px;
+  gap: 6px;
+  text-align: center;
+}
+
+.empty-state .material-symbols-rounded {
+  font-size: 44px;
+  color: var(--text-muted);
+  opacity: 0.5;
+}
+
+.empty-state p {
+  margin: 4px 0 0;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.empty-state small {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+/* Price badge (lowest price on result card) */
+.price-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  color: var(--text-price);
+  font-size: 0.79rem;
+  font-weight: 800;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* Distance badge */
+.distance-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.79rem;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.distance-badge .material-symbols-rounded {
+  font-size: 13px;
+  font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 20;
+}
+
+.result-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.result-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 1px;
+}
+
+.result-brand {
+  font-size: 0.82rem;
+  color: var(--text-meta);
+  font-weight: 500;
+}
+
+/* Improved result card interaction */
+.result-item {
+  transition: border-color 0.15s ease, background-color 0.15s ease,
+              transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.result-item:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.08);
+}
+
+.result-item:active {
+  transform: scale(0.985);
+  box-shadow: none;
+}
+
+/* Status badge */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 10%, var(--panel-bg));
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, transparent);
+  font-size: 0.85rem;
+  color: var(--text-primary);
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+.status-badge .material-symbols-rounded {
+  font-size: 16px;
+  color: var(--primary);
+}
+
+.status-badge strong {
+  color: var(--primary);
+}
+
+/* Aggiorna button hover */
+.actions > button:not(:disabled):hover {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.actions > button:not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+}
+
+/* Results panel: result filters (below selects) */
+.results-filters {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border-color);
+}
+
+.results-filters-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  min-width: 0;
+}
+
+.results-filters-row > label {
+  min-width: 0;
+}
+
+.results-filters-row input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.results-filters label {
+  font-size: 0.82rem;
+}
+
+.results-filters input {
+  padding: 8px 10px;
+  font-size: 0.88rem;
+}
+
+.results-filters .filter-field {
+  min-width: 0;
+  width: 100%;
+}
+
+.results-filters .seg-control {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  min-width: 0;
+}
+
+.results-filters .seg-control button {
+  padding: 6px 4px;
+  font-size: 0.80rem;
+  min-width: 0;
+  width: 100%;
+}
+
+/* Results panel: dual selects (carburante + ordina) */
+.results-selects {
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  width: 100%;
+}
+
+.results-selects .sort-label {
+  flex: 1;
+  min-width: 0;
+}
+
+.results-selects select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Prefers reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .skel { animation: none; background: var(--card-border); }
+  .spinner { animation-duration: 2s; }
+  .result-item { transition: border-color 0.1s, background-color 0.1s; }
+  .result-item:hover { transform: none; }
+  .result-item:active { transform: none; }
+  .seg-control button { transition: none; }
+  .advanced-toggle .material-symbols-rounded { transition: none; }
 }

@@ -25,14 +25,36 @@ const resizeRafId = ref(null)
 const resizeTimeoutId = ref(null)
 const lastMapSize = ref({ width: 0, height: 0 })
 const markerByStationId = new Map()
-const stationMarkerIcon = L.icon({
-  iconUrl: stationMarkerIconUrl,
-  iconRetinaUrl: stationMarkerIconUrl,
-  iconSize: [36, 52],
-  iconAnchor: [18, 50],
-  popupAnchor: [0, -40],
-  tooltipAnchor: [0, -34],
-})
+
+function priceColor(price, minPrice, maxPrice) {
+  if (!Number.isFinite(price) || minPrice >= maxPrice) return '#1d6f56'
+  const t = Math.max(0, Math.min(1, (price - minPrice) / (maxPrice - minPrice)))
+  let r, g, b
+  if (t < 0.5) {
+    const u = t * 2
+    r = Math.round(34 + 200 * u)
+    g = Math.round(197 - 18 * u)
+    b = Math.round(94 - 86 * u)
+  } else {
+    const u = (t - 0.5) * 2
+    r = Math.round(234 + 5 * u)
+    g = Math.round(179 - 111 * u)
+    b = Math.round(8 + 60 * u)
+  }
+  return `rgb(${r},${g},${b})`
+}
+
+function coloredMarkerIcon(color) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="28" height="40" viewBox="0 0 28 40"><path d="M14 0C6.27 0 0 6.27 0 14c0 7.73 14 26 14 26S28 21.73 28 14C28 6.27 21.73 0 14 0z" fill="${color}" stroke="rgba(0,0,0,0.28)" stroke-width="1.5"/><circle cx="14" cy="13" r="5" fill="white" opacity="0.88"/></svg>`
+  return L.divIcon({
+    html: svg,
+    className: '',
+    iconSize: [28, 40],
+    iconAnchor: [14, 40],
+    popupAnchor: [0, -38],
+    tooltipAnchor: [0, -32],
+  })
+}
 
 function getInitialThemePreference() {
   if (typeof window === 'undefined') {
@@ -71,9 +93,22 @@ const query = ref('')
 const citySearch = ref('')
 const citySuggestions = ref([])
 const citySuggestionLoading = ref(false)
+const cityInputActive = ref(false)
+let cityBlurTimer = null
 const resultsSort = ref('distance')
+const showAdvanced = ref(false)
+const showResultsAdvanced = ref(false)
 
-const activePanelDrag = ref({ panel: null, startY: 0, baseOffset: 0, moved: false })
+const draggingPanel = ref(null) 
+
+const activePanelDrag = ref({ 
+  panel: null, 
+  startY: 0, 
+  baseOffset: 0, 
+  moved: false,
+  startTime: 0,
+  lastY: 0
+})
 let viewportMediaQuery = null
 let ignorePanelToggleUntil = { filters: 0, results: 0 }
 
@@ -426,7 +461,6 @@ function updateSearchOverlay() {
 
   const safeRadius = normalizedRadius(radius.value)
 
-  // Colori dinamici basati sul tema (Material Design consiglia colori desaturati in dark mode)
   const strokeColor = isDarkTheme.value ? '#81c784' : '#1d6f56'
   const fillColor = isDarkTheme.value ? '#a5d6a7' : '#68d1ac'
   const markerBorder = isDarkTheme.value ? '#1e1e1e' : '#0d3b2e'
@@ -467,7 +501,7 @@ function updateMapTheme() {
   activeTileLayer.value = nextLayer
 }
 
-function markerForStation(station) {
+function markerForStation(station, minPrice, maxPrice) {
   const lat = station.location?.lat
   const lng = station.location?.lng
 
@@ -476,24 +510,21 @@ function markerForStation(station) {
   }
 
   const matchingFuels = (station.fuels ?? []).filter((fuel) => {
-    if (!fuelMatchesMode(fuel)) {
-      return false
-    }
-    if (!selectedFuel.value) {
-      return true
-    }
+    if (!fuelMatchesMode(fuel)) return false
+    if (!selectedFuel.value) return true
     return fuel.name === selectedFuel.value
   })
 
   const tooltipFuel = matchingFuels
-    .map((fuel) => ({
-      name: fuel.name,
-      price: Number(fuel.price),
-    }))
+    .map((fuel) => ({ name: fuel.name, price: Number(fuel.price) }))
     .filter((fuel) => Number.isFinite(fuel.price))
     .sort((a, b) => a.price - b.price)[0]
 
-  const marker = L.marker([lat, lng], { icon: stationMarkerIcon })
+  const color = (selectedFuel.value && tooltipFuel)
+    ? priceColor(tooltipFuel.price, minPrice, maxPrice)
+    : '#1d6f56'
+
+  const marker = L.marker([lat, lng], { icon: coloredMarkerIcon(color) })
   marker.bindPopup(popupHtml(station), { maxWidth: 340 })
   if (tooltipFuel) {
     marker.bindTooltip(`${tooltipFuel.name}: € ${formatPrice(tooltipFuel.price)}`, {
@@ -507,18 +538,26 @@ function markerForStation(station) {
 }
 
 function applyMarkers() {
-  if (!clusterLayer.value) {
-    return
-  }
+  if (!clusterLayer.value) return
 
   clusterLayer.value.clearLayers()
   markerByStationId.clear()
 
+  let minPrice = 0, maxPrice = 0
+  if (selectedFuel.value) {
+    const stationPrices = filteredStations.value.map(station => {
+      const ps = (station.fuels ?? [])
+        .filter(f => fuelMatchesMode(f) && f.name === selectedFuel.value)
+        .map(f => Number(f.price)).filter(p => Number.isFinite(p))
+      return ps.length ? Math.min(...ps) : null
+    }).filter(p => p !== null)
+    minPrice = stationPrices.length ? Math.min(...stationPrices) : 0
+    maxPrice = stationPrices.length ? Math.max(...stationPrices) : 0
+  }
+
   for (const station of filteredStations.value) {
-    const marker = markerForStation(station)
-    if (!marker) {
-      continue
-    }
+    const marker = markerForStation(station, minPrice, maxPrice)
+    if (!marker) continue
     markerByStationId.set(station.id, marker)
     clusterLayer.value.addLayer(marker)
   }
@@ -562,80 +601,88 @@ function syncViewportMode() {
 }
 
 function startMobileSwipe(panel, event) {
-  if (!isMobileViewport.value) {
-    return
-  }
-
+  if (!isMobileViewport.value) return
   const touch = event.touches?.[0]
-  if (!touch) {
-    return
-  }
+  if (!touch) return
 
-  const baseOffset =
-    panel === 'filters'
-      ? mobileFiltersOpen.value
-        ? 0
-        : filtersClosedOffset()
-      : mobileResultsOpen.value
-        ? 0
-        : resultsClosedOffset()
+  const baseOffset = panel === 'filters'
+    ? (mobileFiltersOpen.value ? 0 : filtersClosedOffset())
+    : (mobileResultsOpen.value ? 0 : resultsClosedOffset())
 
-  activePanelDrag.value = {
-    panel,
-    startY: touch.clientY,
-    baseOffset,
+  activePanelDrag.value = { 
+    panel, 
+    startY: touch.clientY, 
+    baseOffset, 
     moved: false,
+    startTime: Date.now(),
+    lastY: touch.clientY
   }
+  
+  draggingPanel.value = panel // Attiviamo lo stato di trascinamento
 
-  if (panel === 'filters') {
-    mobileFiltersDragOffset.value = baseOffset
-    return
-  }
-
-  mobileResultsDragOffset.value = baseOffset
+  if (panel === 'filters') mobileFiltersDragOffset.value = baseOffset
+  else mobileResultsDragOffset.value = baseOffset
 }
 
 function moveMobileSwipe(panel, event) {
   const touch = event.touches?.[0]
-  if (!touch) {
-    return
-  }
+  if (!touch) return
 
   const dragState = activePanelDrag.value
-  if (!dragState.panel || dragState.panel !== panel) {
-    return
-  }
+  if (!dragState.panel || dragState.panel !== panel) return
 
   const deltaY = touch.clientY - dragState.startY
   const hasMoved = dragState.moved || Math.abs(deltaY) > 2
-  activePanelDrag.value = {
-    ...dragState,
+  
+  activePanelDrag.value = { 
+    ...dragState, 
     moved: hasMoved,
+    lastY: touch.clientY // Aggiorniamo l'ultima posizione nota
   }
+
+  // Applichiamo una resistenza (friction) se si prova a tirare oltre il limite consentito
+  let nextOffset = dragState.baseOffset + deltaY
 
   if (panel === 'filters') {
     const minOffset = filtersClosedOffset()
-    mobileFiltersDragOffset.value = clamp(dragState.baseOffset + deltaY, minOffset, 0)
+    // Aggiungi una leggera resistenza se si tira verso l'alto quando è già aperto
+    if (nextOffset > 0) nextOffset = nextOffset * 0.2 
+    mobileFiltersDragOffset.value = clamp(nextOffset, minOffset, 15) // Consenti 15px di overscroll elastico
     return
   }
 
   const maxOffset = resultsClosedOffset()
-  mobileResultsDragOffset.value = clamp(dragState.baseOffset + deltaY, 0, maxOffset)
+  if (nextOffset < 0) nextOffset = nextOffset * 0.2
+  mobileResultsDragOffset.value = clamp(nextOffset, -15, maxOffset)
 }
 
 function endMobileSwipe(panel) {
   const dragState = activePanelDrag.value
-  if (!dragState.panel || dragState.panel !== panel) {
-    return
-  }
+  draggingPanel.value = null // Disattiviamo lo stato di trascinamento
+
+  if (!dragState.panel || dragState.panel !== panel) return
+
+  // Calcolo della velocità dello swipe (pixel al millisecondo)
+  const timeDelta = Date.now() - dragState.startTime
+  const distance = dragState.lastY - dragState.startY
+  const velocity = distance / (timeDelta || 1) 
+  
+  // Soglia di velocità per considerare il gesto uno "swipe rapido" (flick)
+  const isFastSwipe = Math.abs(velocity) > 0.4
 
   if (panel === 'filters') {
     const minOffset = filtersClosedOffset()
     const finalOffset = mobileFiltersDragOffset.value ?? dragState.baseOffset
-    mobileFiltersOpen.value = finalOffset > minOffset / 2
-    mobileFiltersDragOffset.value = null
     
-    // Se il trascinamento ha APERTO i filtri, CHIUDIAMO i risultati
+    // Logica di decisione: se è uno swipe rapido usa la direzione, altrimenti usa la posizione (oltre la metà)
+    let shouldOpen = finalOffset > minOffset / 2
+    if (isFastSwipe) {
+      shouldOpen = velocity > 0 // Swipe verso il basso = apri
+    }
+
+    mobileFiltersOpen.value = shouldOpen
+    mobileFiltersDragOffset.value = null // Resetta l'offset per lasciare il controllo alle classi CSS
+    
     if (mobileFiltersOpen.value) {
       mobileResultsOpen.value = false
       mobileResultsDragOffset.value = null
@@ -644,10 +691,15 @@ function endMobileSwipe(panel) {
   } else {
     const maxOffset = resultsClosedOffset()
     const finalOffset = mobileResultsDragOffset.value ?? dragState.baseOffset
-    mobileResultsOpen.value = finalOffset < maxOffset / 2
+    
+    let shouldOpen = finalOffset < maxOffset / 2
+    if (isFastSwipe) {
+      shouldOpen = velocity < 0 // Swipe verso l'alto = apri
+    }
+
+    mobileResultsOpen.value = shouldOpen
     mobileResultsDragOffset.value = null
     
-    // Se il trascinamento ha APERTO i risultati, CHIUDIAMO i filtri
     if (mobileResultsOpen.value) {
       mobileFiltersOpen.value = false
       mobileFiltersDragOffset.value = null
@@ -655,18 +707,10 @@ function endMobileSwipe(panel) {
   }
 
   if (dragState.moved) {
-    ignorePanelToggleUntil = {
-      ...ignorePanelToggleUntil,
-      [panel]: Date.now() + 250,
-    }
+    ignorePanelToggleUntil = { ...ignorePanelToggleUntil, [panel]: Date.now() + 250 }
   }
 
-  activePanelDrag.value = {
-    panel: null,
-    startY: 0,
-    baseOffset: 0,
-    moved: false,
-  }
+  activePanelDrag.value = { panel: null, startY: 0, baseOffset: 0, moved: false, startTime: 0, lastY: 0 }
 }
 
 function toggleMobilePanel(panel) {
@@ -810,6 +854,28 @@ async function applyCitySuggestion(selectedLabel) {
   }
 
   await fetchStations()
+}
+
+function onCityFocus() {
+  clearTimeout(cityBlurTimer)
+  cityInputActive.value = true
+}
+
+function onCityBlur() {
+  cityBlurTimer = setTimeout(() => {
+    cityInputActive.value = false
+    citySuggestions.value = []
+  }, 150)
+}
+
+function selectCitySuggestion(city) {
+  clearTimeout(cityBlurTimer)
+  citySearch.value = city.cityName || city.label
+  userPosition.value = { lat: city.lat, lng: city.lng }
+  if (map.value) map.value.setView([city.lat, city.lng], 12)
+  citySuggestions.value = []
+  cityInputActive.value = false
+  fetchStations()
 }
 
 function scheduleMapInvalidate() {
@@ -1066,72 +1132,75 @@ onUnmounted(() => {
         </div>
 
         <div class="city-search-block">
-          <label>
-            Cerca citta
+          <label for="city-search-input">Cerca città</label>
+          <div class="city-search-input-wrap">
             <input
+              id="city-search-input"
               v-model="citySearch"
               type="text"
-              list="city-suggestions"
               placeholder="Es. Mantova"
-              @change="applyCitySuggestion(citySearch)"
+              autocomplete="off"
+              @focus="onCityFocus"
+              @blur="onCityBlur"
             />
-            <datalist id="city-suggestions">
-              <option v-for="city in citySuggestions" :key="city.key" :value="city.label" />
-            </datalist>
             <small v-if="citySuggestionLoading" class="hint-text">Cerco suggerimenti...</small>
-          </label>
+            <div v-if="citySuggestions.length > 0 && cityInputActive" class="city-dropdown" role="listbox">
+              <button
+                v-for="city in citySuggestions"
+                :key="city.key"
+                class="city-dropdown-item"
+                @mousedown.prevent="selectCitySuggestion(city)"
+                role="option"
+              >
+                {{ city.label }}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
       <div 
         class="filters-drawer" 
         ref="filtersPanelElement"
+        :class="{ 'is-dragging': draggingPanel === 'filters' }"
         :style="mobileFiltersPanelStyle"
       >
         <div class="filters-scroll-content">
           <div class="filters-body">
             <div class="filters-grid">
-              <label>
-                Latitudine
-                <input v-model.number="userPosition.lat" type="number" step="0.000001" />
-              </label>
+              <div class="filter-field">
+                <span class="filter-label">Raggio di ricerca</span>
+                <div class="radius-row">
+                  <input
+                    type="range"
+                    v-model.number="radius"
+                    min="1"
+                    max="10"
+                    step="1"
+                    :style="{ '--val': radius }"
+                    class="range-slider"
+                    aria-label="Raggio in km"
+                  />
+                  <span class="radius-value">{{ radius }} km</span>
+                </div>
+              </div>
 
-              <label>
-                Longitudine
-                <input v-model.number="userPosition.lng" type="number" step="0.000001" />
-              </label>
-
-              <label>
-                Raggio (km)
-                <input v-model.number="radius" type="number" min="1" max="10" />
-              </label>
-
-              <label>
-                Carburante
-                <select v-model="selectedFuel">
-                  <option value="">Tutti</option>
-                  <option v-for="fuel in uniqueFuelNames" :key="fuel" :value="fuel">{{ fuel }}</option>
-                </select>
-              </label>
-
-              <label>
-                Tipo erogazione
-                <select v-model="fuelMode">
-                  <option value="all">Tutti</option>
-                  <option value="self">Solo Self</option>
-                  <option value="servito">Solo Servito</option>
-                </select>
-              </label>
-
-              <label>
-                Prezzo massimo (€)
-                <input v-model="maxPrice" type="number" min="0" step="0.001" placeholder="es. 1.850" />
-              </label>
-
-              <label>
-                Cerca nome / brand
-                <input v-model="query" type="text" placeholder="ENI, Q8, IP..." />
-              </label>
+              <div class="filter-field">
+                <div class="advanced-toggle" @click="showAdvanced = !showAdvanced">
+                  <span>Posizione manuale</span>
+                  <span class="material-symbols-rounded" :class="{ rotated: showAdvanced }">expand_more</span>
+                </div>
+                <div v-show="showAdvanced" class="advanced-grid">
+                  <label>
+                    Lat
+                    <input v-model.number="userPosition.lat" type="number" step="0.000001" />
+                  </label>
+                  <label>
+                    Lng
+                    <input v-model.number="userPosition.lng" type="number" step="0.000001" />
+                  </label>
+                </div>
+              </div>
             </div>
 
             <div class="actions">
@@ -1151,9 +1220,10 @@ onUnmounted(() => {
               </RouterLink>
             </div>
 
-            <p class="status">
-              Distributori visibili: <strong>{{ visibleCount }}</strong>
-            </p>
+            <div class="status-badge">
+              <span class="material-symbols-rounded" aria-hidden="true">local_gas_station</span>
+              <span>Trovati: <strong>{{ visibleCount }}</strong></span>
+            </div>
             <p v-if="errorMessage" class="error">{{ errorMessage }}</p>
 
             <div v-if="isMobileViewport" class="mobile-theme-toggle-row">
@@ -1183,6 +1253,12 @@ onUnmounted(() => {
       <div class="map-wrapper">
         <section ref="mapElement" class="map-area" />
 
+        <Transition name="fade">
+          <div v-if="loading" class="map-loading-overlay">
+            <div class="spinner"></div>
+          </div>
+        </Transition>
+
         <button 
           class="fab-location" 
           @click="useCurrentPosition" 
@@ -1196,7 +1272,8 @@ onUnmounted(() => {
         class="results-panel"
         :class="{ 
           'is-open': !isMobileViewport || mobileResultsOpen,
-          'is-minimized': forceResultsMinimization 
+          'is-minimized': forceResultsMinimization,
+          'is-dragging': draggingPanel === 'results' 
         }"
         :style="mobileResultsPanelStyle"
       >
@@ -1211,50 +1288,108 @@ onUnmounted(() => {
           </div>
 
           <div class="results-head">
-            <div>
+            <div class="results-head-title">
               <h2>Risultati</h2>
-              <p class="results-subtitle">Clicca un elemento per aprire marker e popup.</p>
-              <p class="results-count">
-                Totale: <strong>{{ visibleCount }}</strong>
-              </p>
+              <p class="results-count">Totale: <strong>{{ visibleCount }}</strong></p>
             </div>
-            <label class="sort-label">
-              Ordina per
-              <select v-model="resultsSort">
-                <option value="distance">Distanza</option>
-                <option value="fuel-price">{{ selectedFuelSortLabel }}</option>
-              </select>
-            </label>
+            <div class="results-selects">
+              <label class="sort-label">
+                Carburante
+                <select v-model="selectedFuel">
+                  <option value="">Tutti</option>
+                  <option v-for="fuel in uniqueFuelNames" :key="fuel" :value="fuel">{{ fuel }}</option>
+                </select>
+              </label>
+              <label class="sort-label">
+                Ordina per
+                <select v-model="resultsSort">
+                  <option value="distance">Distanza</option>
+                  <option value="lowest-price">Prezzo minimo</option>
+                  <option value="fuel-price">{{ selectedFuelSortLabel }}</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="results-filters">
+            <div class="advanced-toggle" @click="showResultsAdvanced = !showResultsAdvanced">
+              <span>Filtri avanzati</span>
+              <span class="material-symbols-rounded" :class="{ rotated: showResultsAdvanced }">expand_more</span>
+            </div>
+            <template v-if="showResultsAdvanced">
+              <div class="filter-field">
+                <span class="filter-label">Tipo erogazione</span>
+                <div class="seg-control">
+                  <button :class="{ 'is-active': fuelMode === 'all' }" @click="fuelMode = 'all'">Tutti</button>
+                  <button :class="{ 'is-active': fuelMode === 'self' }" @click="fuelMode = 'self'">Self</button>
+                  <button :class="{ 'is-active': fuelMode === 'servito' }" @click="fuelMode = 'servito'">Servito</button>
+                </div>
+              </div>
+              <div class="results-filters-row">
+                <label>
+                  Prezzo massimo (€)
+                  <input v-model="maxPrice" type="number" min="0" step="0.001" placeholder="es. 1.850" />
+                </label>
+                <label>
+                  Cerca brand
+                  <input v-model="query" type="text" placeholder="ENI, Q8, IP..." />
+                </label>
+              </div>
+            </template>
           </div>
         </div>
 
         <ul class="results-list">
-          <li v-for="item in resultItems" :key="item.id">
-            <button class="result-item" @click="focusStation(item.id)">
-              <div class="result-item-header">
-                <div class="result-item-info">
-                  <span class="result-title">{{ item.name }}</span>
-                  <span class="result-meta">{{ item.brand }} · {{ formatDistance(item.distance) }} km</span>
+          <template v-if="loading">
+            <li v-for="i in 5" :key="`skel-${i}`" class="skeleton-card">
+              <div class="skel skel-title"></div>
+              <div class="skel skel-meta"></div>
+              <div class="skel skel-chips"></div>
+            </li>
+          </template>
+          <template v-else>
+            <li v-if="resultItems.length === 0">
+              <div class="empty-state">
+                <span class="material-symbols-rounded" aria-hidden="true">local_gas_station</span>
+                <p>Nessun distributore trovato</p>
+                <small>Prova ad aumentare il raggio o modifica i filtri</small>
+              </div>
+            </li>
+            <li v-for="item in resultItems" :key="item.id">
+              <button class="result-item" @click="focusStation(item.id)">
+                <div class="result-item-header">
+                  <div class="result-item-info">
+                    <div class="result-title-row">
+                      <span class="result-title">{{ item.name }}</span>
+                    </div>
+                    <div class="result-meta-row">
+                      <span class="result-brand">{{ item.brand }}</span>
+                      <span class="distance-badge">
+                        <span class="material-symbols-rounded" aria-hidden="true">near_me</span>
+                        {{ formatDistance(item.distance) }} km
+                      </span>
+                    </div>
+                  </div>
+                  <MapsDirectionsButton
+                    v-if="item.raw.location?.lat"
+                    :lat="item.raw.location.lat"
+                    :lng="item.raw.location.lng"
+                  />
                 </div>
-                <MapsDirectionsButton
-                  v-if="item.raw.location?.lat"
-                  :lat="item.raw.location.lat"
-                  :lng="item.raw.location.lng"
-                />
-              </div>
 
-              <div v-if="item.fuelOverview.length > 0" class="fuel-overview">
-                <span
-                  v-for="fuel in item.fuelOverview"
-                  :key="`${item.id}-${fuel.name}`"
-                  class="fuel-chip"
-                >
-                  {{ fuel.name }}: € {{ formatPrice(fuel.price) }}
-                </span>
-              </div>
-              <span v-else class="result-price muted">Nessun carburante disponibile</span>
-            </button>
-          </li>
+                <div v-if="item.fuelOverview.length > 0" class="fuel-overview">
+                  <span
+                    v-for="fuel in item.fuelOverview"
+                    :key="`${item.id}-${fuel.name}`"
+                    class="fuel-chip"
+                  >
+                    {{ fuel.name }}: € {{ formatPrice(fuel.price) }}
+                  </span>
+                </div>
+                <span v-else class="result-price muted">Nessun carburante disponibile</span>
+              </button>
+            </li>
+          </template>
         </ul>
       </aside>
     </section>
@@ -1263,4 +1398,22 @@ onUnmounted(() => {
 
 <style scoped>
 @import '../assets/styles/map-shared.css';
+.filters-drawer,
+.results-panel {
+  transition: transform 0.35s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.3s ease;
+  will-change: transform; 
+}
+.filters-drawer.is-dragging,
+.results-panel.is-dragging {
+  transition: none;
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.22s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
 </style>
