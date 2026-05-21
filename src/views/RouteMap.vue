@@ -886,10 +886,10 @@ onUnmounted(() => {
                   </button>
                 </div>
               </div>
-              <label>
-                Prezzo massimo (€)
-                <input v-model="maxPrice" type="number" step="0.001" placeholder="es. 1.850" />
-              </label>
+              <div class="float-field">
+                <input v-model="maxPrice" type="number" step="0.001" placeholder=" " />
+                <label>Prezzo massimo (€)</label>
+              </div>
             </template>
           </div>
         </div>

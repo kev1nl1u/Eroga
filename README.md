@@ -1,53 +1,85 @@
-# carburanti
+# Eroga
 
-This template should help get you started developing with Vue 3 in Vite.
+Mappa interattiva dei distributori di carburante in Italia con prezzi aggiornati in tempo reale. I dati provengono direttamente dall'API ufficiale MIMIT (ex MISE) — nessun intermediario, nessuno scraping.
 
-## Recommended IDE Setup
+## Cosa la distingue
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
+La maggior parte delle app di carburanti usa dati aggregati da terze parti, spesso con ritardi o con paywall. **Eroga interroga direttamente `carburanti.mise.gov.it`**, la fonte primaria obbligatoria per legge per tutti i gestori italiani. Questo significa:
 
-## Recommended Browser Setup
+- Prezzi alla fonte, senza filtraggio editoriale
+- Nessuna registrazione, nessuna pubblicità
+- Nessun dato venduto a terzi
+- Codebase aperta e verificabile
 
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd)
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
+## Funzionalità
 
-## Customize configuration
+**Mappa in zona** — Cerca distributori nel raggio scelto (1–10 km) attorno a una posizione. Supporta geolocalizzazione del browser, ricerca per città con autocompletamento, o coordinate manuali.
 
-See [Vite Configuration Reference](https://vite.dev/config/).
+**Percorso stradale** — Inserisci partenza e destinazione: l'app calcola il tragitto reale (via OSRM) e trova tutti i distributori entro una deviazione massima configurabile dalla strada.
 
-## Project Setup
+**Marker colorati per prezzo** — Quando si seleziona un tipo di carburante, i marker passano da verde (prezzo minimo) a rosso (prezzo massimo) in base alla distribuzione reale dei prezzi nella zona. L'occhio individua subito il distributore più conveniente.
+
+**Filtri avanzati** — Filtra per tipo di carburante, modalità di erogazione (self/servito), prezzo massimo, brand. Ordina per distanza, prezzo minimo o prezzo del carburante selezionato.
+
+**Dark mode** — Tema chiaro/scuro con preferenza persistente. La mappa cambia tile layer (OpenStreetMap in chiaro, CartoDB Dark Matter in scuro).
+
+**Responsive mobile** — Pannelli laterali trasformati in drawer swipeable su touch. Fisica realistica: resistenza al bordo, velocità di flick, animazione cubic-bezier.
+
+## Stack tecnico
+
+| Layer            | Tecnologia                                |
+| ---------------- | ----------------------------------------- |
+| Framework        | Vue 3 (Composition API, `<script setup>`) |
+| Build            | Vite 8 + Terser (minify, drop console)    |
+| Mappe            | Leaflet 1.9 + leaflet.markercluster       |
+| State            | Pinia                                     |
+| Routing          | Vue Router 5                              |
+| Geocoding        | Nominatim (OpenStreetMap)                 |
+| Calcolo percorso | OSRM public API                           |
+| Deploy           | Cloudflare Pages                          |
+| Lint             | oxlint + ESLint + Prettier                |
+
+## Architettura API / CORS
+
+Il frontend chiama sempre `/ospzApi/search/zone` sulla stessa origine — nessuna chiamata cross-origin nel browser.
+
+- **Sviluppo locale**: Vite proxy `/ospzApi` → `https://carburanti.mise.gov.it`
+- **Produzione (Cloudflare Pages)**: `functions/ospzApi/[[path]].js` funge da reverse proxy server-side, aggiunge header CORS e inoltra la richiesta upstream
+
+Questo pattern evita esposizione di chiavi o token e funziona senza modificare le chiamate frontend tra ambienti.
+
+## Algoritmo percorso
+
+1. OSRM restituisce la polyline GeoJSON del tragitto stradale
+2. L'app campiona punti lungo la route ogni `max(0.3, raggio)` km
+3. Per ogni punto campionato, chiama l'API MIMIT con concorrenza massima 25
+4. Post-filtro geometrico preciso: ogni stazione viene mantenuta solo se la distanza reale dalla polyline (sub-campionata a 100 m) è ≤ raggio scelto
+5. Il raggio API è aumentato matematicamente (`sqrt((step/2)² + r²) + 0.15`) per garantire nessuna stazione al bordo del corridoio venga persa
+
+## Setup
 
 ```sh
 npm install
-```
-
-### Compile and Hot-Reload for Development
-
-```sh
 npm run dev
 ```
 
-## API and CORS
-
-The app calls `'/ospzApi/search/zone'` on the same origin.
-
-- In local development, Vite proxies `'/ospzApi'` to `https://carburanti.mise.gov.it` (see `vite.config.js`).
-- In Cloudflare Pages production, the function `functions/ospzApi/[[path]].js` proxies the same route server-side.
-
-This avoids browser-side CORS restrictions without changing frontend API calls.
-
-### Compile and Minify for Production
-
 ```sh
-npm run build
+npm run build   # build produzione
+npm run lint    # oxlint + eslint
+npm run format  # prettier
 ```
 
-### Lint with [ESLint](https://eslint.org/)
+Node.js `^20.19.0 || >=22.12.0` richiesto.
 
-```sh
-npm run lint
-```
+## Dati
+
+I prezzi sono forniti dai gestori tramite obbligo di legge (D.Lgs. 32/2023) e pubblicati da MIMIT. Eroga non ha alcun controllo sulla frequenza di aggiornamento o sulla qualità dei dati upstream.
+
+## Mappa tiles
+
+- Chiaro: © OpenStreetMap contributors
+- Scuro: © OpenStreetMap contributors, © CARTO
+
+## Licenza
+
+Questo progetto è concesso in licenza sotto la [GNU AFFERO GENERAL PUBLIC LICENSE](LICENSE).

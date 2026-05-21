@@ -945,7 +945,7 @@ button.ghost {
   overflow: hidden;
 }
 
-.advanced-grid label {
+.advanced-grid .float-field {
   min-width: 0;
 }
 
@@ -953,6 +953,12 @@ button.ghost {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+  font-size: 0.82rem;
+}
+
+.advanced-grid .float-field input {
+  padding-top: 16px;
+  padding-bottom: 4px;
   font-size: 0.82rem;
 }
 
@@ -1160,7 +1166,7 @@ button.ghost {
   min-width: 0;
 }
 
-.results-filters-row > label {
+.results-filters-row > .float-field {
   min-width: 0;
 }
 
@@ -1170,12 +1176,21 @@ button.ghost {
   box-sizing: border-box;
 }
 
-.results-filters label {
+.results-filters > label,
+.results-filters .filter-label {
   font-size: 0.82rem;
 }
 
 .results-filters input {
   padding: 8px 10px;
+  font-size: 0.88rem;
+}
+
+.results-filters .float-field input {
+  padding-top: 16px;
+  padding-bottom: 4px;
+  padding-left: 12px;
+  padding-right: 12px;
   font-size: 0.88rem;
 }
 
@@ -1214,6 +1229,49 @@ button.ghost {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+/* Floating label inputs (Material Design style) */
+.float-field {
+  position: relative;
+}
+
+.float-field > label {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: block;
+  gap: 0;
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+  pointer-events: none;
+  transition: top 0.18s ease, transform 0.18s ease, font-size 0.18s ease, color 0.18s ease, font-weight 0.18s ease;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: calc(100% - 24px);
+}
+
+.float-field input {
+  padding-top: 16px;
+  padding-bottom: 4px;
+}
+
+.float-field input:focus ~ label,
+.float-field input:not(:placeholder-shown) ~ label {
+  top: 8px;
+  transform: none;
+  font-size: 0.67rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.float-field input:not(:focus):not(:placeholder-shown) ~ label {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 /* Prefers reduced motion */

@@ -1132,17 +1132,17 @@ onUnmounted(() => {
         </div>
 
         <div class="city-search-block">
-          <label for="city-search-input">Cerca città</label>
-          <div class="city-search-input-wrap">
+          <div class="city-search-input-wrap float-field">
             <input
               id="city-search-input"
               v-model="citySearch"
               type="text"
-              placeholder="Es. Mantova"
+              placeholder=" "
               autocomplete="off"
               @focus="onCityFocus"
               @blur="onCityBlur"
             />
+            <label for="city-search-input">Cerca città</label>
             <small v-if="citySuggestionLoading" class="hint-text">Cerco suggerimenti...</small>
             <div v-if="citySuggestions.length > 0 && cityInputActive" class="city-dropdown" role="listbox">
               <button
@@ -1191,14 +1191,14 @@ onUnmounted(() => {
                   <span class="material-symbols-rounded" :class="{ rotated: showAdvanced }">expand_more</span>
                 </div>
                 <div v-show="showAdvanced" class="advanced-grid">
-                  <label>
-                    Lat
-                    <input v-model.number="userPosition.lat" type="number" step="0.000001" />
-                  </label>
-                  <label>
-                    Lng
-                    <input v-model.number="userPosition.lng" type="number" step="0.000001" />
-                  </label>
+                  <div class="float-field">
+                    <input v-model.number="userPosition.lat" type="number" step="0.000001" placeholder=" " />
+                    <label>Lat</label>
+                  </div>
+                  <div class="float-field">
+                    <input v-model.number="userPosition.lng" type="number" step="0.000001" placeholder=" " />
+                    <label>Lng</label>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1326,14 +1326,14 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="results-filters-row">
-                <label>
-                  Prezzo massimo (€)
-                  <input v-model="maxPrice" type="number" min="0" step="0.001" placeholder="es. 1.850" />
-                </label>
-                <label>
-                  Cerca brand
-                  <input v-model="query" type="text" placeholder="ENI, Q8, IP..." />
-                </label>
+                <div class="float-field">
+                  <input v-model="maxPrice" type="number" min="0" step="0.001" placeholder=" " />
+                  <label>Prezzo massimo (€)</label>
+                </div>
+                <div class="float-field">
+                  <input v-model="query" type="text" placeholder=" " />
+                  <label>Cerca brand</label>
+                </div>
               </div>
             </template>
           </div>
@@ -1415,5 +1415,17 @@ onUnmounted(() => {
 .fade-enter-from,
 .fade-leave-to {
   opacity: 0;
+}
+
+.city-search-input-wrap {
+  position: relative;
+}
+.city-search-input-wrap input {
+  width: 100%;
+  box-sizing: border-box;
+  padding-top: 16px;
+  padding-bottom: 4px;
+  padding-left: 12px;
+  padding-right: 12px;
 }
 </style>
