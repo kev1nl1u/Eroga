@@ -7,6 +7,7 @@ import ThemeToggle from '../components/common/ThemeToggle.vue'
 import MapsDirectionsButton from '../components/common/MapsDirectionsButton.vue'
 import FuelQuickToggle from '../components/common/FuelQuickToggle.vue'
 import { useQuickFuel } from '../composables/useQuickFuel'
+import { fetchRoutesWithTollInfo } from '../utils/valhalla'
 import {
   extractUrl,
   isCoordinate,
@@ -94,6 +95,7 @@ const routeEndLabel = ref('')
 const routeStart = ref(null)
 const routeEnd = ref(null)
 const routeWaypoints = ref([])
+const preferTollFreeRoute = ref(false)
 const linkImportOpen = ref(false)
 const linkImportValue = ref('')
 const importingLink = ref(false)
@@ -102,10 +104,10 @@ const activeRouteIndex = ref(0)
 const routeCoordinates = computed(
   () => routeOptions.value[activeRouteIndex.value]?.coordinates ?? [],
 )
-const fastestRouteIndex = computed(() => {
+const shortestRouteIndex = computed(() => {
   let best = -1
   routeOptions.value.forEach((option, index) => {
-    if (best === -1 || option.durationMin < routeOptions.value[best].durationMin) best = index
+    if (best === -1 || option.distanceKm < routeOptions.value[best].distanceKm) best = index
   })
   return best
 })
@@ -156,13 +158,6 @@ function formatPrice(price) {
     minimumFractionDigits: 3,
     maximumFractionDigits: 3,
   })
-}
-
-function formatDuration(minutes) {
-  const total = Math.round(minutes)
-  const hours = Math.floor(total / 60)
-  const rest = total % 60
-  return hours > 0 ? `${hours} h ${rest} min` : `${rest} min`
 }
 
 function formatDistance(km) {
@@ -357,6 +352,7 @@ function onRouteInput(text) {
 function selectSuggestion(city) {
   // Le tappe importate valgono solo per la coppia partenza/destinazione originale.
   routeWaypoints.value = []
+  preferTollFreeRoute.value = false
   if (activeInput.value === 'start') {
     routeStart.value = { lat: city.lat, lng: city.lng }
     routeStartLabel.value = city.label
@@ -401,6 +397,7 @@ function useCurrentPositionAsStart() {
       const lat = position.coords.latitude
       const lng = position.coords.longitude
       routeWaypoints.value = []
+      preferTollFreeRoute.value = false
       routeStart.value = { lat, lng }
       routeStartLabel.value = 'Posizione attuale'
       activeInput.value = null
@@ -424,14 +421,18 @@ function useCurrentPositionAsStart() {
   )
 }
 
-const ROUTE_ALTERNATIVES = 3
+const ROUTE_ALTERNATIVES = 2
 
-async function fetchRouteAlternatives() {
-  const points = [routeStart.value, ...routeWaypoints.value, routeEnd.value]
+function routePoints() {
+  return [routeStart.value, ...routeWaypoints.value, routeEnd.value]
+}
+
+// Fallback: OSRM non conosce i pedaggi, ma resta valido se Valhalla è giù.
+async function fetchOsrmRoutes(points) {
   const path = points.map((point) => `${point.lng},${point.lat}`).join(';')
   // OSRM ignora `alternatives` quando ci sono tappe intermedie: in quel caso il
   // percorso è già vincolato dai waypoint importati.
-  const alternatives = routeWaypoints.value.length > 0 ? 'false' : String(ROUTE_ALTERNATIVES)
+  const alternatives = points.length > 2 ? 'false' : String(ROUTE_ALTERNATIVES + 1)
   const res = await fetch(
     `https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson&alternatives=${alternatives}`,
   )
@@ -439,13 +440,26 @@ async function fetchRouteAlternatives() {
   if (data.code !== 'Ok' || !data.routes?.length)
     throw new Error('Impossibile calcolare il percorso su strada.')
 
-  return data.routes.map((route, index) => ({
-    id: index,
+  return data.routes.map((route) => ({
     coordinates: route.geometry.coordinates.map((c) => [c[1], c[0]]),
     distanceKm: route.distance / 1000,
     durationMin: route.duration / 60,
-    stations: null,
+    hasToll: null,
   }))
+}
+
+async function fetchRouteAlternatives() {
+  const points = routePoints()
+  let routes
+  try {
+    routes = await fetchRoutesWithTollInfo(points, {
+      alternates: points.length > 2 ? 0 : ROUTE_ALTERNATIVES,
+    })
+  } catch {
+    routes = await fetchOsrmRoutes(points)
+  }
+
+  return routes.map((route, index) => ({ id: index, stations: null, ...route }))
 }
 
 // Lazy: i distributori vengono scaricati solo per il percorso attivo e restano
@@ -631,7 +645,8 @@ async function importGoogleMapsLink() {
       url = data.url
     }
 
-    const { stops } = parseGoogleMapsDirections(url)
+    const { stops, preferences } = parseGoogleMapsDirections(url)
+    preferTollFreeRoute.value = preferences.avoidTolls
 
     const resolved = []
     for (const stop of stops) {
@@ -677,6 +692,13 @@ async function calculateRouteAndFetch() {
   try {
     routeOptions.value = await fetchRouteAlternatives()
     routeLoading.value = false
+
+    // Il link importato indicava un percorso senza pedaggi: selezioniamo quello
+    // corrispondente, se il router ne ha trovato uno.
+    if (preferTollFreeRoute.value) {
+      const tollFreeIndex = routeOptions.value.findIndex((option) => option.hasToll === false)
+      if (tollFreeIndex > -1) activeRouteIndex.value = tollFreeIndex
+    }
     updateSearchOverlay()
     fitActiveRoute()
     await loadStationsForActiveRoute()
@@ -723,10 +745,7 @@ function updateSearchOverlay() {
       weight: 5,
       opacity: 0.8,
     })
-    line.bindTooltip(
-      `${formatDuration(option.durationMin)} · ${formatDistance(option.distanceKm)}`,
-      { sticky: true },
-    )
+    line.bindTooltip(formatDistance(option.distanceKm), { sticky: true })
     line.on('click', (event) => {
       L.DomEvent.stopPropagation(event)
       selectRoute(index)
@@ -1074,6 +1093,10 @@ onUnmounted(() => {
         </div>
 
         <div class="link-import">
+          <p v-if="preferTollFreeRoute && routeOptions.length > 0" class="link-import-note">
+            <span class="material-symbols-rounded" aria-hidden="true">toll</span>
+            Dal link: percorso senza pedaggi
+          </p>
           <button
             v-if="!linkImportOpen"
             type="button"
@@ -1144,10 +1167,11 @@ onUnmounted(() => {
             :aria-pressed="index === activeRouteIndex"
             @click="selectRoute(index)"
           >
-            <strong class="route-option-time">{{ formatDuration(option.durationMin) }}</strong>
+            <strong class="route-option-distance">{{ formatDistance(option.distanceKm) }}</strong>
             <span class="route-option-meta">
-              <span>{{ formatDistance(option.distanceKm) }}</span>
-              <span v-if="index === fastestRouteIndex">· Più veloce</span>
+              <span v-if="option.hasToll === false">Nessun pedaggio</span>
+              <span v-else-if="option.hasToll">Pedaggi</span>
+              <span v-if="index === shortestRouteIndex">· Più corto</span>
               <span v-else-if="option.stations">· {{ option.stations.length }} distr.</span>
             </span>
           </button>
@@ -1541,6 +1565,20 @@ onUnmounted(() => {
   margin-top: 10px;
 }
 
+.link-import-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.link-import-note .material-symbols-rounded {
+  font-size: 15px;
+}
+
 .link-import-toggle {
   display: flex;
   align-items: center;
@@ -1722,9 +1760,10 @@ onUnmounted(() => {
   color: #fff;
 }
 
-.route-option-time {
-  font-size: 0.82rem;
+.route-option-distance {
+  font-size: 1rem;
   font-weight: 700;
+  line-height: 1.15;
   white-space: nowrap;
 }
 

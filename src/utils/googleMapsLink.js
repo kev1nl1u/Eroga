@@ -88,6 +88,41 @@ function stopsFromQuery(params) {
   return stops
 }
 
+// Blocco opzioni del blob `data=`: una serie di booleani `!<n>b<0|1>`.
+const DATA_OPTIONS_RE = /!2m\d+((?:!\d+b[01])+)/
+
+/**
+ * Preferenze di percorso leggibili dal link.
+ * `avoid=` è documentato (Maps URLs API). I flag dentro `data=` non lo sono:
+ * `11b1` compare sui link condivisi di un percorso senza pedaggi, quindi lo
+ * trattiamo come indizio — non come certezza — per preselezionare l'opzione.
+ */
+export function parseRoutePreferences(rawUrl) {
+  const preferences = { avoidTolls: false, avoidHighways: false, avoidFerries: false, flags: [] }
+  let url
+  try {
+    url = new URL(rawUrl)
+  } catch {
+    return preferences
+  }
+
+  const avoid = url.searchParams.get('avoid') ?? ''
+  avoid.split('|').forEach((token) => {
+    if (token === 'tolls') preferences.avoidTolls = true
+    if (token === 'highways') preferences.avoidHighways = true
+    if (token === 'ferries') preferences.avoidFerries = true
+  })
+
+  const dataSegment = url.pathname.split('/').find((segment) => segment.startsWith('data='))
+  const match = dataSegment?.match(DATA_OPTIONS_RE)
+  if (match) {
+    preferences.flags = match[1].split('!').filter(Boolean)
+    if (preferences.flags.includes('11b1')) preferences.avoidTolls = true
+  }
+
+  return preferences
+}
+
 /**
  * Extracts the ordered stops of a Google Maps directions link.
  * Only origin/waypoints/destination are read — the opaque `data=` blob that
@@ -102,14 +137,15 @@ export function parseGoogleMapsDirections(rawUrl) {
     throw new Error('Link non valido')
   }
 
+  const preferences = parseRoutePreferences(rawUrl)
   const stops = [...stopsFromQuery(url.searchParams)]
   if (stops.length < 2) {
     const fromPath = stopsFromPath(url.pathname)
-    if (fromPath.length >= 2) return { stops: fromPath }
+    if (fromPath.length >= 2) return { stops: fromPath, preferences }
   }
 
   if (stops.length < 2) {
     throw new Error('Il link non contiene un percorso (partenza e destinazione).')
   }
-  return { stops }
+  return { stops, preferences }
 }
