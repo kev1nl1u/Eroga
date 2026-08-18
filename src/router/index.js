@@ -6,7 +6,7 @@ const router = createRouter({
     {
       path: '/',
       name: 'home',
-      component: () => import('../views/MapView.vue'),
+      component: () => import('../views/RouteMap.vue'),
     },
     {
       path: '/route',

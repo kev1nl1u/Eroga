@@ -5,6 +5,16 @@ import 'leaflet.markercluster'
 import stationMarkerIconUrl from '../assets/marker-pin.svg'
 import ThemeToggle from '../components/common/ThemeToggle.vue'
 import MapsDirectionsButton from '../components/common/MapsDirectionsButton.vue'
+import FuelQuickToggle from '../components/common/FuelQuickToggle.vue'
+import { useQuickFuel } from '../composables/useQuickFuel'
+import {
+  extractUrl,
+  isCoordinate,
+  isGoogleMapsLink,
+  needsResolution,
+  parseCoordinate,
+  parseGoogleMapsDirections,
+} from '../utils/googleMapsLink'
 
 const API_URL = '/ospzApi/search/zone'
 const MOBILE_BREAKPOINT = 960
@@ -41,6 +51,9 @@ function getInitialThemePreference() {
 const isDarkTheme = ref(getInitialThemePreference())
 
 const loading = ref(false)
+const routeLoading = ref(false)
+const stationsProgress = ref({ done: 0, total: 0 })
+let stationLoadToken = 0
 const errorMessage = ref('')
 const isMobileViewport = ref(false)
 const stations = ref([])
@@ -80,7 +93,22 @@ const routeStartLabel = ref('')
 const routeEndLabel = ref('')
 const routeStart = ref(null)
 const routeEnd = ref(null)
-const routeCoordinates = ref([])
+const routeWaypoints = ref([])
+const linkImportOpen = ref(false)
+const linkImportValue = ref('')
+const importingLink = ref(false)
+const routeOptions = ref([])
+const activeRouteIndex = ref(0)
+const routeCoordinates = computed(
+  () => routeOptions.value[activeRouteIndex.value]?.coordinates ?? [],
+)
+const fastestRouteIndex = computed(() => {
+  let best = -1
+  routeOptions.value.forEach((option, index) => {
+    if (best === -1 || option.durationMin < routeOptions.value[best].durationMin) best = index
+  })
+  return best
+})
 const routeRadius = ref(1)
 const MIN_RADIUS_KM = 1
 const MAX_RADIUS_KM = 10
@@ -97,6 +125,8 @@ const selectedFuelSortLabel = computed(() => {
     .toLowerCase()
   return name ? `Prezzo ${name}` : 'Prezzo carburante selezionato'
 })
+
+const locatingStart = ref(false)
 
 const citySuggestions = ref([])
 const citySuggestionLoading = ref(false)
@@ -126,6 +156,17 @@ function formatPrice(price) {
     minimumFractionDigits: 3,
     maximumFractionDigits: 3,
   })
+}
+
+function formatDuration(minutes) {
+  const total = Math.round(minutes)
+  const hours = Math.floor(total / 60)
+  const rest = total % 60
+  return hours > 0 ? `${hours} h ${rest} min` : `${rest} min`
+}
+
+function formatDistance(km) {
+  return `${km >= 10 ? Math.round(km) : km.toFixed(1)} km`
 }
 
 const mobileFiltersPanelStyle = computed(() => {
@@ -314,6 +355,8 @@ function onRouteInput(text) {
 }
 
 function selectSuggestion(city) {
+  // Le tappe importate valgono solo per la coppia partenza/destinazione originale.
+  routeWaypoints.value = []
   if (activeInput.value === 'start') {
     routeStart.value = { lat: city.lat, lng: city.lng }
     routeStartLabel.value = city.label
@@ -325,116 +368,341 @@ function selectSuggestion(city) {
   activeInput.value = null
 }
 
+async function reverseGeocodeLabel(lat, lng) {
+  const params = new URLSearchParams({
+    format: 'jsonv2',
+    lat: String(lat),
+    lon: String(lng),
+    zoom: '14',
+    addressdetails: '1',
+  })
+  const res = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`)
+  const data = await res.json()
+  const address = data?.address ?? {}
+  const place = address.city ?? address.town ?? address.village ?? address.municipality
+  const region = address.county ?? address.state
+  if (place) return region ? `${place}, ${region}` : place
+  return data?.display_name ?? ''
+}
+
+function useCurrentPositionAsStart() {
+  if (!navigator.geolocation) {
+    errorMessage.value = 'Geolocalizzazione non supportata dal browser'
+    return
+  }
+
+  locatingStart.value = true
+  errorMessage.value = ''
+  clearTimeout(citySearchTimer)
+  citySuggestions.value = []
+
+  navigator.geolocation.getCurrentPosition(
+    async (position) => {
+      const lat = position.coords.latitude
+      const lng = position.coords.longitude
+      routeWaypoints.value = []
+      routeStart.value = { lat, lng }
+      routeStartLabel.value = 'Posizione attuale'
+      activeInput.value = null
+
+      try {
+        const label = await reverseGeocodeLabel(lat, lng)
+        if (label && routeStart.value?.lat === lat && routeStart.value?.lng === lng) {
+          routeStartLabel.value = `Posizione attuale — ${label}`
+        }
+      } catch {
+        // keep the generic label when reverse geocoding fails
+      } finally {
+        locatingStart.value = false
+      }
+    },
+    () => {
+      locatingStart.value = false
+      errorMessage.value = 'Permesso geolocalizzazione negato'
+    },
+    { enableHighAccuracy: true, timeout: 10000 },
+  )
+}
+
+const ROUTE_ALTERNATIVES = 3
+
+async function fetchRouteAlternatives() {
+  const points = [routeStart.value, ...routeWaypoints.value, routeEnd.value]
+  const path = points.map((point) => `${point.lng},${point.lat}`).join(';')
+  // OSRM ignora `alternatives` quando ci sono tappe intermedie: in quel caso il
+  // percorso è già vincolato dai waypoint importati.
+  const alternatives = routeWaypoints.value.length > 0 ? 'false' : String(ROUTE_ALTERNATIVES)
+  const res = await fetch(
+    `https://router.project-osrm.org/route/v1/driving/${path}?overview=full&geometries=geojson&alternatives=${alternatives}`,
+  )
+  const data = await res.json()
+  if (data.code !== 'Ok' || !data.routes?.length)
+    throw new Error('Impossibile calcolare il percorso su strada.')
+
+  return data.routes.map((route, index) => ({
+    id: index,
+    coordinates: route.geometry.coordinates.map((c) => [c[1], c[0]]),
+    distanceKm: route.distance / 1000,
+    durationMin: route.duration / 60,
+    stations: null,
+  }))
+}
+
+// Lazy: i distributori vengono scaricati solo per il percorso attivo e restano
+// in cache sull'opzione, così cambiare percorso una seconda volta è immediato.
+async function loadStationsForActiveRoute() {
+  const option = routeOptions.value[activeRouteIndex.value]
+  if (!option) return
+
+  // Token: se l'utente cambia percorso a metà scaricamento, il loop vecchio esce
+  // senza sovrascrivere i risultati del nuovo.
+  stationLoadToken += 1
+  const token = stationLoadToken
+
+  if (option.stations) {
+    stations.value = option.stations.slice()
+    stationsProgress.value = { done: 0, total: 0 }
+    loading.value = false
+    return
+  }
+
+  loading.value = true
+  const coordinates = option.coordinates
+  const safeRadius = normalizedRadius(routeRadius.value)
+  const samplingStep = Math.max(0.3, safeRadius)
+  // Raggio API più grande per coprire le stazioni al bordo del corridoio tra due sample point.
+  // Worst case: stazione a safeRadius dalla route tra due campioni distanti samplingStep →
+  // distanza dal campione più vicino = sqrt((step/2)² + radius²). Aggiungiamo 0.15km di margine.
+  const apiRadius = Math.sqrt((samplingStep / 2) ** 2 + safeRadius ** 2) + 0.15
+
+  const sampledPoints = []
+  let lastPoint = coordinates[0]
+  sampledPoints.push({ lat: lastPoint[0], lng: lastPoint[1] })
+  for (let i = 1; i < coordinates.length; i++) {
+    const pt = coordinates[i]
+    if (distanceKm(lastPoint[0], lastPoint[1], pt[0], pt[1]) >= samplingStep) {
+      sampledPoints.push({ lat: pt[0], lng: pt[1] })
+      lastPoint = pt
+    }
+  }
+  const lastCoord = coordinates.at(-1)
+  const lastSampled = sampledPoints.at(-1)
+  if (distanceKm(lastSampled.lat, lastSampled.lng, lastCoord[0], lastCoord[1]) > 0.05) {
+    sampledPoints.push({ lat: lastCoord[0], lng: lastCoord[1] })
+  }
+
+  // Sub-campionamento a 100m per post-filtro preciso
+  const filterRoute = [coordinates[0]]
+  let lastFP = coordinates[0]
+  for (const pt of coordinates.slice(1)) {
+    if (distanceKm(lastFP[0], lastFP[1], pt[0], pt[1]) >= 0.1) {
+      filterRoute.push(pt)
+      lastFP = pt
+    }
+  }
+  filterRoute.push(coordinates.at(-1))
+
+  // Chiamate singole (una per punto) con concorrenza massima 25, retry su fallimento
+  async function fetchZone(pt, retries = 3) {
+    for (let attempt = 0; attempt < retries; attempt++) {
+      try {
+        const r = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ points: [pt], radius: apiRadius }),
+        })
+        if (r.ok) return r.json()
+      } catch {}
+    }
+    return null
+  }
+
+  // Post-filtro: distanza reale dalla polilinea con safeRadius esatto.
+  // cosLat calcolato per-punto per accuratezza su percorsi lunghi.
+  const tol2 = safeRadius * safeRadius
+  function nearRoute(lat, lng) {
+    for (const [rlat, rlng] of filterRoute) {
+      const cosLatPt = Math.cos((rlat * Math.PI) / 180)
+      const dlat = (lat - rlat) * 111
+      const dlng = (lng - rlng) * 111 * cosLatPt
+      if (dlat * dlat + dlng * dlng <= tol2) return true
+    }
+    return false
+  }
+
+  const seenIds = new Set()
+  const found = []
+  const CONCURRENCY = 25
+  stations.value = []
+  stationsProgress.value = { done: 0, total: sampledPoints.length }
+
+  try {
+    for (let i = 0; i < sampledPoints.length; i += CONCURRENCY) {
+      const batch = sampledPoints.slice(i, i + CONCURRENCY)
+      const results = await Promise.all(batch.map((pt) => fetchZone(pt)))
+      if (token !== stationLoadToken) return
+
+      // Filtriamo solo le stazioni nuove del batch e le pubblichiamo subito:
+      // i marker compaiono progressivamente mentre il resto scarica.
+      const accepted = []
+      results.forEach((payload) => {
+        if (!payload?.success) return
+        payload.results?.forEach((st) => {
+          if (seenIds.has(st.id)) return
+          seenIds.add(st.id)
+          if (!st.location?.lat || !st.location?.lng) return
+          if (!nearRoute(st.location.lat, st.location.lng)) return
+          accepted.push(st)
+        })
+      })
+
+      if (accepted.length) {
+        found.push(...accepted)
+        stations.value = found.slice()
+      }
+      stationsProgress.value = {
+        done: Math.min(i + CONCURRENCY, sampledPoints.length),
+        total: sampledPoints.length,
+      }
+    }
+
+    option.stations = found
+    stations.value = found.slice()
+    if (!found.length) errorMessage.value = 'Nessun distributore trovato lungo il percorso.'
+  } finally {
+    if (token === stationLoadToken) {
+      loading.value = false
+      stationsProgress.value = { done: 0, total: 0 }
+    }
+  }
+}
+
+const stationsLoading = computed(() => stationsProgress.value.total > 0)
+const stationsPercent = computed(() => {
+  const { done, total } = stationsProgress.value
+  if (!total) return 0
+  return Math.min(100, Math.round((done / total) * 100))
+})
+
+function fitActiveRoute() {
+  if (!routeCoordinates.value.length) return
+  map.value?.fitBounds(L.polyline(routeCoordinates.value).getBounds(), { padding: [40, 40] })
+}
+
+async function geocodeStop(query) {
+  if (isCoordinate(query)) {
+    const { lat, lng } = parseCoordinate(query)
+    return { lat, lng, label: query }
+  }
+
+  const params = new URLSearchParams({
+    format: 'jsonv2',
+    limit: '1',
+    countrycodes: 'it',
+    q: query,
+  })
+  const res = await fetch(`https://nominatim.openstreetmap.org/search?${params}`)
+  const data = await res.json()
+  const hit = data?.[0]
+  if (!hit) throw new Error(`Tappa non trovata: ${query}`)
+  return { lat: Number(hit.lat), lng: Number(hit.lon), label: query }
+}
+
+/**
+ * Importa un percorso da un link Google Maps: ne estrae le tappe (partenza,
+ * eventuali soste, destinazione) e ricalcola il tragitto con OSRM passando per
+ * gli stessi punti. La polilinea esatta scelta da Google non è pubblica, ma con
+ * le stesse tappe il percorso coincide nella grande maggioranza dei casi.
+ */
+async function importGoogleMapsLink() {
+  const raw = extractUrl(linkImportValue.value) || linkImportValue.value.trim()
+  if (!raw) return
+
+  importingLink.value = true
+  errorMessage.value = ''
+  try {
+    if (!isGoogleMapsLink(raw)) throw new Error('Incolla un link di Google Maps.')
+
+    let url = raw
+    if (needsResolution(raw)) {
+      const res = await fetch(`/api/resolve-link?url=${encodeURIComponent(raw)}`)
+      const data = await res.json()
+      if (!res.ok) throw new Error(data?.error ?? 'Impossibile aprire il link abbreviato.')
+      url = data.url
+    }
+
+    const { stops } = parseGoogleMapsDirections(url)
+
+    const resolved = []
+    for (const stop of stops) {
+      resolved.push(await geocodeStop(stop))
+      // Nominatim: max ~1 richiesta al secondo per client.
+      if (stop !== stops.at(-1)) await new Promise((done) => setTimeout(done, 350))
+    }
+
+    const start = resolved[0]
+    const end = resolved.at(-1)
+    routeWaypoints.value = resolved
+      .slice(1, -1)
+      .map((stop) => ({ lat: stop.lat, lng: stop.lng, label: stop.label }))
+    routeStartLabel.value = start.label
+    routeEndLabel.value = end.label
+    routeStart.value = { lat: start.lat, lng: start.lng }
+    routeEnd.value = { lat: end.lat, lng: end.lng }
+    linkImportOpen.value = false
+    linkImportValue.value = ''
+  } catch (err) {
+    errorMessage.value = err.message
+  } finally {
+    importingLink.value = false
+  }
+}
+
 async function calculateRouteAndFetch() {
   if (!routeStart.value || !routeEnd.value) {
     errorMessage.value = 'Seleziona sia partenza che destinazione.'
     return
   }
   loading.value = true
+  routeLoading.value = true
   errorMessage.value = ''
   stations.value = []
+  routeOptions.value = []
+  activeRouteIndex.value = 0
   if (isMobileViewport.value) {
     mobileFiltersOpen.value = false
     mobileFiltersDragOffset.value = null
   }
 
   try {
-    const startStr = `${routeStart.value.lng},${routeStart.value.lat}`
-    const endStr = `${routeEnd.value.lng},${routeEnd.value.lat}`
-    const res = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${startStr};${endStr}?overview=full&geometries=geojson`,
-    )
-    const data = await res.json()
-    if (data.code !== 'Ok') throw new Error('Impossibile calcolare il percorso su strada.')
-
-    routeCoordinates.value = data.routes[0].geometry.coordinates.map((c) => [c[1], c[0]])
-
-    const safeRadius = normalizedRadius(routeRadius.value)
-    const samplingStep = Math.max(0.3, safeRadius)
-    // Raggio API più grande per coprire le stazioni al bordo del corridoio tra due sample point.
-    // Worst case: stazione a safeRadius dalla route tra due campioni distanti samplingStep →
-    // distanza dal campione più vicino = sqrt((step/2)² + radius²). Aggiungiamo 0.15km di margine.
-    const apiRadius = Math.sqrt((samplingStep / 2) ** 2 + safeRadius ** 2) + 0.15
-
-    const sampledPoints = []
-    let lastPoint = routeCoordinates.value[0]
-    sampledPoints.push({ lat: lastPoint[0], lng: lastPoint[1] })
-    for (let i = 1; i < routeCoordinates.value.length; i++) {
-      const pt = routeCoordinates.value[i]
-      if (distanceKm(lastPoint[0], lastPoint[1], pt[0], pt[1]) >= samplingStep) {
-        sampledPoints.push({ lat: pt[0], lng: pt[1] })
-        lastPoint = pt
-      }
-    }
-    const lastCoord = routeCoordinates.value.at(-1)
-    const lastSampled = sampledPoints.at(-1)
-    if (distanceKm(lastSampled.lat, lastSampled.lng, lastCoord[0], lastCoord[1]) > 0.05) {
-      sampledPoints.push({ lat: lastCoord[0], lng: lastCoord[1] })
-    }
-
-    // Sub-campionamento a 100m per post-filtro preciso
-    const filterRoute = [routeCoordinates.value[0]]
-    let lastFP = routeCoordinates.value[0]
-    for (const pt of routeCoordinates.value.slice(1)) {
-      if (distanceKm(lastFP[0], lastFP[1], pt[0], pt[1]) >= 0.1) {
-        filterRoute.push(pt)
-        lastFP = pt
-      }
-    }
-    filterRoute.push(routeCoordinates.value.at(-1))
-
-    // Chiamate singole (una per punto) con concorrenza massima 25, retry su fallimento
-    async function fetchZone(pt, retries = 3) {
-      for (let attempt = 0; attempt < retries; attempt++) {
-        try {
-          const r = await fetch(API_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ points: [pt], radius: apiRadius }),
-          })
-          if (r.ok) return r.json()
-        } catch {}
-      }
-      return null
-    }
-
-    const allStationsMap = new Map()
-    const CONCURRENCY = 25
-    for (let i = 0; i < sampledPoints.length; i += CONCURRENCY) {
-      const batch = sampledPoints.slice(i, i + CONCURRENCY)
-      const results = await Promise.all(batch.map((pt) => fetchZone(pt)))
-      results.forEach((payload) => {
-        if (payload?.success) payload.results?.forEach((s) => allStationsMap.set(s.id, s))
-      })
-    }
-
-    // Post-filtro: distanza reale dalla polilinea con safeRadius esatto.
-    // cosLat calcolato per-punto per accuratezza su percorsi lunghi.
-    const tol2 = safeRadius * safeRadius
-    function nearRoute(lat, lng) {
-      for (const [rlat, rlng] of filterRoute) {
-        const cosLatPt = Math.cos((rlat * Math.PI) / 180)
-        const dlat = (lat - rlat) * 111
-        const dlng = (lng - rlng) * 111 * cosLatPt
-        if (dlat * dlat + dlng * dlng <= tol2) return true
-      }
-      return false
-    }
-    stations.value = Array.from(allStationsMap.values()).filter(
-      (s) => s.location?.lat && s.location?.lng && nearRoute(s.location.lat, s.location.lng),
-    )
-    if (!stations.value.length) throw new Error('Nessun distributore trovato lungo il percorso.')
-
+    routeOptions.value = await fetchRouteAlternatives()
+    routeLoading.value = false
     updateSearchOverlay()
+    fitActiveRoute()
+    await loadStationsForActiveRoute()
     applyMarkers()
-    if (routeCoordinates.value.length > 0) {
-      map.value?.fitBounds(L.polyline(routeCoordinates.value).getBounds(), { padding: [40, 40] })
-    }
-    if (isMobileViewport.value) mobileResultsOpen.value = true
+    if (isMobileViewport.value && stations.value.length) mobileResultsOpen.value = true
   } catch (err) {
     errorMessage.value = err.message
+    loading.value = false
     if (isMobileViewport.value) mobileFiltersOpen.value = true
   } finally {
+    routeLoading.value = false
+  }
+}
+
+async function selectRoute(index) {
+  if (index === activeRouteIndex.value || !routeOptions.value[index]) return
+  activeRouteIndex.value = index
+  errorMessage.value = ''
+  updateSearchOverlay()
+  fitActiveRoute()
+
+  try {
+    await loadStationsForActiveRoute()
+    applyMarkers()
+  } catch (err) {
+    errorMessage.value = err.message
     loading.value = false
   }
 }
@@ -444,6 +712,28 @@ function updateSearchOverlay() {
   searchLayer.value.clearLayers()
   if (!routeCoordinates.value.length) return
   const strokeColor = isDarkTheme.value ? '#81c784' : '#1d6f56'
+  const altColor = isDarkTheme.value ? '#7d8b86' : '#9aa5a1'
+
+  // Alternative sotto, cliccabili; il percorso attivo viene aggiunto per ultimo
+  // così resta sopra le altre polilinee.
+  routeOptions.value.forEach((option, index) => {
+    if (index === activeRouteIndex.value) return
+    const line = L.polyline(option.coordinates, {
+      color: altColor,
+      weight: 5,
+      opacity: 0.8,
+    })
+    line.bindTooltip(
+      `${formatDuration(option.durationMin)} · ${formatDistance(option.distanceKm)}`,
+      { sticky: true },
+    )
+    line.on('click', (event) => {
+      L.DomEvent.stopPropagation(event)
+      selectRoute(index)
+    })
+    searchLayer.value.addLayer(line)
+  })
+
   searchLayer.value.addLayer(
     L.polyline(routeCoordinates.value, {
       color: strokeColor,
@@ -461,6 +751,18 @@ function updateSearchOverlay() {
       weight: 3,
     }),
   )
+  routeWaypoints.value.forEach((waypoint) => {
+    searchLayer.value.addLayer(
+      L.circleMarker([waypoint.lat, waypoint.lng], {
+        radius: 5,
+        color: '#111',
+        fillColor: strokeColor,
+        fillOpacity: 1,
+        weight: 2,
+      }).bindTooltip(waypoint.label),
+    )
+  })
+
   searchLayer.value.addLayer(
     L.circleMarker(routeCoordinates.value.at(-1), {
       radius: 6,
@@ -541,6 +843,13 @@ const uniqueFuelNames = computed(() => {
   return [...names].sort()
 })
 
+const { activeQuickFuel, showQuickFuel, cycleQuickFuel } = useQuickFuel({
+  selectedFuel,
+  uniqueFuelNames,
+  stations,
+  fuelMatchesMode,
+})
+
 function applyMarkers() {
   if (!clusterLayer.value) return
   clusterLayer.value.clearLayers()
@@ -619,6 +928,13 @@ watch(
 
 watch([routeStart, routeEnd], ([start, end]) => {
   if (start && end) calculateRouteAndFetch()
+})
+
+// La deviazione massima cambia il set di distributori: invalida la cache per percorso.
+watch(routeRadius, () => {
+  routeOptions.value.forEach((option) => {
+    option.stations = null
+  })
 })
 watch(filteredStations, applyMarkers)
 
@@ -707,6 +1023,19 @@ onUnmounted(() => {
               aria-label="Città di partenza"
               autocomplete="off"
             />
+            <button
+              type="button"
+              class="route-locate-btn"
+              :class="{ 'is-busy': locatingStart }"
+              :disabled="locatingStart"
+              title="Usa la posizione del dispositivo"
+              aria-label="Usa la posizione del dispositivo come partenza"
+              @mousedown.prevent
+              @click="useCurrentPositionAsStart"
+            >
+              <span v-if="locatingStart" class="route-locate-spinner" aria-hidden="true"></span>
+              <span v-else class="material-symbols-rounded" aria-hidden="true">my_location</span>
+            </button>
           </div>
           <div class="route-connector" aria-hidden="true"></div>
           <div class="route-input-row route-input-row-end">
@@ -743,6 +1072,86 @@ onUnmounted(() => {
             </button>
           </div>
         </div>
+
+        <div class="link-import">
+          <button
+            v-if="!linkImportOpen"
+            type="button"
+            class="link-import-toggle"
+            @click="linkImportOpen = true"
+          >
+            <span class="material-symbols-rounded" aria-hidden="true">link</span>
+            Importa percorso da Google Maps
+          </button>
+
+          <div v-else class="link-import-form">
+            <input
+              v-model="linkImportValue"
+              type="url"
+              inputmode="url"
+              placeholder="Incolla qui il link condiviso"
+              class="link-import-input"
+              aria-label="Link Google Maps"
+              autocomplete="off"
+              @keyup.enter="importGoogleMapsLink"
+            />
+            <button
+              type="button"
+              class="link-import-submit"
+              :disabled="importingLink || !linkImportValue.trim()"
+              @click="importGoogleMapsLink"
+            >
+              <span v-if="importingLink" class="route-locate-spinner" aria-hidden="true"></span>
+              <span v-else>Importa</span>
+            </button>
+            <button
+              type="button"
+              class="link-import-close"
+              aria-label="Chiudi"
+              @click="linkImportOpen = false"
+            >
+              <span class="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <div v-if="routeWaypoints.length > 0" class="waypoint-chips">
+            <span class="waypoint-chips-label">Tappe importate</span>
+            <span v-for="(waypoint, index) in routeWaypoints" :key="index" class="waypoint-chip">
+              {{ waypoint.label }}
+              <button
+                type="button"
+                aria-label="Rimuovi tappa"
+                @click="routeWaypoints.splice(index, 1)"
+              >
+                <span class="material-symbols-rounded" aria-hidden="true">close</span>
+              </button>
+            </span>
+          </div>
+        </div>
+
+        <div
+          v-if="routeOptions.length > 1"
+          class="route-options"
+          role="group"
+          aria-label="Percorsi alternativi"
+        >
+          <button
+            v-for="(option, index) in routeOptions"
+            :key="option.id"
+            type="button"
+            class="route-option"
+            :class="{ 'is-active': index === activeRouteIndex }"
+            :aria-pressed="index === activeRouteIndex"
+            @click="selectRoute(index)"
+          >
+            <strong class="route-option-time">{{ formatDuration(option.durationMin) }}</strong>
+            <span class="route-option-meta">
+              <span>{{ formatDistance(option.distanceKm) }}</span>
+              <span v-if="index === fastestRouteIndex">· Più veloce</span>
+              <span v-else-if="option.stations">· {{ option.stations.length }} distr.</span>
+            </span>
+          </button>
+        </div>
       </div>
 
       <div class="filters-drawer" ref="filtersPanelElement" :style="mobileFiltersPanelStyle">
@@ -770,7 +1179,7 @@ onUnmounted(() => {
             <div class="actions">
               <button @click="calculateRouteAndFetch" :disabled="loading" class="primary-btn">
                 <span class="material-symbols-rounded" aria-hidden="true">route</span>
-                {{ loading ? 'Calcolo percorso...' : 'Trova distributori' }}
+                {{ loading ? 'Ricerca in corso...' : 'Trova distributori' }}
               </button>
             </div>
 
@@ -809,9 +1218,24 @@ onUnmounted(() => {
     <section class="content-area">
       <div class="map-wrapper">
         <section ref="mapElement" class="map-area" />
+        <FuelQuickToggle v-if="showQuickFuel" :state="activeQuickFuel" @cycle="cycleQuickFuel" />
         <Transition name="fade">
-          <div v-if="loading" class="map-loading-overlay">
+          <div v-if="routeLoading" class="map-loading-overlay">
             <div class="spinner"></div>
+          </div>
+        </Transition>
+
+        <Transition name="fade">
+          <div v-if="stationsLoading" class="map-progress" role="status" aria-live="polite">
+            <div class="map-progress-row">
+              <span class="map-progress-spinner" aria-hidden="true"></span>
+              <span class="map-progress-text">
+                {{ stations.length }} distributori · {{ stationsPercent }}%
+              </span>
+            </div>
+            <div class="map-progress-track">
+              <div class="map-progress-fill" :style="{ width: `${stationsPercent}%` }"></div>
+            </div>
           </div>
         </Transition>
       </div>
@@ -895,7 +1319,7 @@ onUnmounted(() => {
         </div>
 
         <ul class="results-list">
-          <template v-if="loading">
+          <template v-if="loading && resultItems.length === 0">
             <li v-for="i in 4" :key="`skel-${i}`" class="skeleton-card">
               <div class="skel skel-title"></div>
               <div class="skel skel-meta"></div>
@@ -1005,6 +1429,8 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
+  min-height: 50px;
+  box-sizing: border-box;
   background: var(--input-bg);
   border: 1px solid var(--input-border);
   padding: 9px 12px;
@@ -1045,6 +1471,316 @@ onUnmounted(() => {
 }
 .route-icon-end {
   color: var(--primary-light);
+}
+
+.map-progress {
+  position: absolute;
+  left: 24px;
+  bottom: 30px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 170px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--panel-bg);
+  border: 1px solid var(--border-color);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  pointer-events: none;
+}
+
+.map-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.map-progress-text {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.map-progress-spinner {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--primary);
+  animation: route-locate-spin 0.7s linear infinite;
+}
+
+.map-progress-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-color);
+  overflow: hidden;
+}
+
+.map-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 0.3s ease;
+}
+
+@media (max-width: 960px) {
+  .map-progress {
+    left: 16px;
+    right: 90px;
+    bottom: 84px;
+    min-width: 0;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  }
+}
+
+.link-import {
+  margin-top: 10px;
+}
+
+.link-import-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.link-import-toggle .material-symbols-rounded {
+  font-size: 17px;
+}
+
+.link-import-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.link-import-input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  font-family: inherit;
+  color: var(--text-primary);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 10px;
+  outline: none;
+}
+
+.link-import-input:focus {
+  border-color: var(--primary-light);
+}
+
+.link-import-submit {
+  flex-shrink: 0;
+  min-width: 74px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--primary);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.link-import-submit:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.link-import-close {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.link-import-close .material-symbols-rounded {
+  font-size: 18px;
+}
+
+.waypoint-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.waypoint-chips-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.waypoint-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 3px 4px 3px 9px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  font-size: 0.72rem;
+  color: var(--text-primary);
+}
+
+.waypoint-chip button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.waypoint-chip button .material-symbols-rounded {
+  font-size: 14px;
+}
+
+.route-options {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.route-options::-webkit-scrollbar {
+  display: none;
+}
+
+.route-option {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-color);
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.route-option:hover:not(:disabled) {
+  border-color: var(--primary-light);
+}
+
+.route-option:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.route-option.is-active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.route-option-time {
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.route-option-meta {
+  display: flex;
+  gap: 4px;
+  font-size: 0.7rem;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+
+.route-locate-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.route-locate-btn:hover:not(:disabled) {
+  background: var(--card-bg-hover);
+}
+
+.route-locate-btn:disabled {
+  cursor: default;
+}
+
+.route-locate-btn .material-symbols-rounded {
+  font-size: 19px;
+}
+
+.route-locate-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--border-color);
+  border-top-color: var(--primary);
+  animation: route-locate-spin 0.7s linear infinite;
+}
+
+@keyframes route-locate-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .route-input {

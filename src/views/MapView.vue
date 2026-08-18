@@ -5,6 +5,8 @@ import 'leaflet.markercluster'
 import stationMarkerIconUrl from '../assets/marker-pin.svg'
 import ThemeToggle from '../components/common/ThemeToggle.vue'
 import MapsDirectionsButton from '../components/common/MapsDirectionsButton.vue'
+import FuelQuickToggle from '../components/common/FuelQuickToggle.vue'
+import { useQuickFuel } from '../composables/useQuickFuel'
 
 const API_URL = '/ospzApi/search/zone'
 const MIN_RADIUS_KM = 1
@@ -395,6 +397,13 @@ function fuelMatchesMode(fuel) {
   }
   return true
 }
+
+const { activeQuickFuel, showQuickFuel, cycleQuickFuel } = useQuickFuel({
+  selectedFuel,
+  uniqueFuelNames,
+  stations,
+  fuelMatchesMode,
+})
 
 function getStationCity(station) { // Ritorna quasi sempre n/d
   const directCity =
@@ -1252,6 +1261,13 @@ onUnmounted(() => {
       
       <div class="map-wrapper">
         <section ref="mapElement" class="map-area" />
+
+        <FuelQuickToggle
+          v-if="showQuickFuel"
+          :state="activeQuickFuel"
+          stacked
+          @cycle="cycleQuickFuel"
+        />
 
         <Transition name="fade">
           <div v-if="loading" class="map-loading-overlay">

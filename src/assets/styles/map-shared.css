@@ -512,6 +512,10 @@ button.ghost {
   border: 1px solid var(--border-color);
   cursor: pointer;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.2s;
 }
 
