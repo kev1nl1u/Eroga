@@ -9,8 +9,8 @@ function initialPreference() {
 }
 
 /**
- * Tema chiaro/scuro persistito. `onChange` serve alla mappa per scambiare il
- * tile layer, che Leaflet non può derivare dalla classe sul documento.
+ * Tema chiaro/scuro persistito. La classe sul documento pilota anche il filtro
+ * CSS del tile pane; `onChange` resta per chi deve reagire al cambio in JS.
  */
 export function useTheme(onChange) {
   const isDarkTheme = ref(initialPreference())

@@ -7,8 +7,9 @@ const ITALY_ZOOM = 6
 const INVALIDATE_DELAY_MS = 120
 
 /**
- * Mappa Leaflet condivisa dalle due view: tile layer per tema, cluster dei
- * marker, layer libero per le geometrie di ricerca e gestione del resize.
+ * Mappa Leaflet condivisa dalle due view: tile layer OpenStreetMap, cluster dei
+ * marker, layer libero per le geometrie di ricerca e gestione del resize. Il
+ * tema scuro è un filtro CSS sul tile pane, non un secondo layer.
  *
  * `invalidateSize` va richiamato quando il contenitore cambia dimensione (drawer
  * mobili, rotazione): lo pianifichiamo sul frame successivo e lo ripetiamo dopo
@@ -20,9 +21,7 @@ export function useLeafletMap(mapElement) {
   const clusterLayer = ref(null)
   const searchLayer = ref(null)
 
-  let lightTileLayer = null
-  let darkTileLayer = null
-  let activeTileLayer = null
+  let tileLayer = null
   let resizeObserver = null
   let resizeRafId = null
   let resizeTimeoutId = null
@@ -45,30 +44,17 @@ export function useLeafletMap(mapElement) {
     resizeTimeoutId = setTimeout(invalidate, INVALIDATE_DELAY_MS)
   }
 
-  function applyTheme(dark) {
-    if (!map.value || !lightTileLayer || !darkTileLayer) return
-    const next = dark ? darkTileLayer : lightTileLayer
-    if (next === activeTileLayer) return
-    if (activeTileLayer) map.value.removeLayer(activeTileLayer)
-    next.addTo(map.value)
-    activeTileLayer = next
-  }
-
   onMounted(() => {
     map.value = L.map(mapElement.value, { preferCanvas: true, zoomAnimation: true }).setView(
       ITALY_CENTER,
       ITALY_ZOOM,
     )
 
-    lightTileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors',
     })
-    darkTileLayer = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-      maxZoom: 20,
-      subdomains: 'abcd',
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-    })
+    tileLayer.addTo(map.value)
 
     searchLayer.value = L.layerGroup().addTo(map.value)
     clusterLayer.value = L.markerClusterGroup({
@@ -89,5 +75,5 @@ export function useLeafletMap(mapElement) {
     map.value?.remove()
   })
 
-  return { map, clusterLayer, searchLayer, applyTheme, scheduleMapInvalidate }
+  return { map, clusterLayer, searchLayer, scheduleMapInvalidate }
 }

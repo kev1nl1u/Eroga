@@ -65,6 +65,13 @@
   height: 100%;
 }
 
+/* CARTO ha chiuso i basemap keyless (le tile tornavano marchiate "API KEY
+   REQUIRED"): il tema scuro è ora lo stesso layer OSM invertito via CSS. Il
+   filtro tocca solo il tile pane, così marker, popup e rotte restano a colori. */
+:global(html.theme-dark .leaflet-tile-pane) {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.95) saturate(0.6);
+}
+
 :global(.leaflet-tooltip) {
   border: none;
   border-radius: 999px;

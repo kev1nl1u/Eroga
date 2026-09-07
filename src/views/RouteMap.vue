@@ -26,9 +26,7 @@ const resultsPanelElement = ref(null)
 const map = ref(null)
 const clusterLayer = ref(null)
 const searchLayer = ref(null)
-const lightTileLayer = ref(null)
-const darkTileLayer = ref(null)
-const activeTileLayer = ref(null)
+const tileLayer = ref(null)
 const mapResizeObserver = ref(null)
 const resizeRafId = ref(null)
 const resizeTimeoutId = ref(null)
@@ -935,12 +933,6 @@ watch(
   (dark) => {
     localStorage.setItem('theme', dark ? 'dark' : 'light')
     document.documentElement.classList.toggle('theme-dark', dark)
-    if (map.value && lightTileLayer.value && darkTileLayer.value) {
-      if (activeTileLayer.value) map.value.removeLayer(activeTileLayer.value)
-      const next = dark ? darkTileLayer.value : lightTileLayer.value
-      next.addTo(map.value)
-      activeTileLayer.value = next
-    }
   },
   { immediate: true },
 )
@@ -966,20 +958,11 @@ onMounted(() => {
     [41.9028, 12.4964],
     6,
   )
-  lightTileLayer.value = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  tileLayer.value = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '&copy; OpenStreetMap contributors',
   })
-  darkTileLayer.value = L.tileLayer(
-    'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    {
-      maxZoom: 20,
-      subdomains: 'abcd',
-      attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
-    },
-  )
-  activeTileLayer.value = isDarkTheme.value ? darkTileLayer.value : lightTileLayer.value
-  activeTileLayer.value.addTo(map.value)
+  tileLayer.value.addTo(map.value)
 
   searchLayer.value = L.layerGroup().addTo(map.value)
   clusterLayer.value = L.markerClusterGroup({
