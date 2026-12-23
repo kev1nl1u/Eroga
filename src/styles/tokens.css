@@ -1,0 +1,110 @@
+@font-face {
+  font-family: 'Barlow';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('../assets/fonts/barlow-500.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('../assets/fonts/barlow-sc-600.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Barlow Semi Condensed';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../assets/fonts/barlow-sc-700.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: light;
+
+  --font-ui: 'Barlow', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-numeric: 'Barlow Semi Condensed', 'Barlow', ui-sans-serif, system-ui, sans-serif;
+
+  /* Asphalt neutrals, cool and slightly blue. */
+  --ground: #f3f5f7;
+  --surface: #ffffff;
+  --surface-2: #eef1f4;
+  --surface-3: #e3e8ec;
+  --line: #dde2e7;
+  --line-strong: #c4ccd4;
+  --text: #14181c;
+  --text-2: #49525b;
+  --text-3: #5e6872;
+
+  /* Road-sign blue: actions, the route, selection. Prices never use it. */
+  --accent: #1f5bd1;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6eefc;
+  --accent-text: #1a4fb8;
+
+  /* Price tiers, mirrored in src/map/palette.js. */
+  --best: #0b7a3e;
+  --best-ink: #ffffff;
+  --low-text: #0a6a35;
+  --low-soft: #e2f4e8;
+  --high-text: #a8301f;
+  --high-soft: #fce8e4;
+
+  --warn-text: #8a5a00;
+  --warn-soft: #fff3d6;
+  --danger-text: #b3261e;
+
+  --ink: #14181c;
+  --ink-text: #ffffff;
+
+  --shadow-float: 0 1px 2px rgb(16 24 32 / 0.08), 0 6px 20px rgb(16 24 32 / 0.12);
+  --shadow-sheet: 0 -1px 0 rgb(16 24 32 / 0.06), 0 -8px 28px rgb(16 24 32 / 0.12);
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+
+  --radius-s: 8px;
+  --radius-m: 12px;
+  --radius-l: 18px;
+  --radius-xl: 22px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --panel-width: 408px;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ground: #0d1013;
+  --surface: #15191e;
+  --surface-2: #1c2228;
+  --surface-3: #252c33;
+  --line: #2a3138;
+  --line-strong: #3d4751;
+  --text: #eceff2;
+  --text-2: #b0b8c0;
+  --text-3: #8d96a0;
+
+  --accent: #79a6ff;
+  --accent-ink: #0b1220;
+  --accent-soft: #1a2740;
+  --accent-text: #9dbdff;
+
+  --best: #35c372;
+  --best-ink: #03230f;
+  --low-text: #7fdca4;
+  --low-soft: #133826;
+  --high-text: #ff9f8e;
+  --high-soft: #3f1c17;
+
+  --warn-text: #f3c463;
+  --warn-soft: #3a2c0c;
+  --danger-text: #ff8a80;
+
+  --ink: #f3f5f7;
+  --ink-text: #0d1013;
+
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.45);
+  --shadow-sheet: 0 -1px 0 rgb(255 255 255 / 0.04), 0 -10px 30px rgb(0 0 0 / 0.5);
+}

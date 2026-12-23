@@ -1,5 +1,5 @@
 {
-  "name": "carburanti",
+  "name": "eroga",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -7,21 +7,21 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test": "vitest run",
     "lint": "run-s lint:*",
     "lint:oxlint": "oxlint . --fix",
     "lint:eslint": "eslint . --fix --cache",
-    "format": "prettier --write --experimental-cli src/"
+    "format": "prettier --write --experimental-cli src/ tests/",
+    "brands": "node scripts/brand-logos.mjs"
   },
   "dependencies": {
-    "leaflet": "^1.9.4",
-    "leaflet.markercluster": "^1.5.3",
-    "pinia": "^3.0.4",
-    "vue": "^3.5.31",
-    "vue-router": "^5.0.4"
+    "@lucide/vue": "^1.95.0",
+    "maplibre-gl": "~5.24.2",
+    "vue": "^3.5.48"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@vitejs/plugin-vue": "^6.0.5",
+    "@vitejs/plugin-vue": "^6.1.2",
     "eslint": "^10.1.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-oxlint": "~1.57.0",
@@ -31,8 +31,9 @@
     "oxlint": "~1.57.0",
     "prettier": "3.8.1",
     "terser": "^5.47.1",
-    "vite": "^8.0.3",
-    "vite-plugin-vue-devtools": "^8.1.1"
+    "vite": "^8.4.5",
+    "vite-plugin-vue-devtools": "^8.1.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

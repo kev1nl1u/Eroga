@@ -1,13 +1,72 @@
-<!DOCTYPE html>
-<html lang="">
+<!doctype html>
+<html lang="it">
   <head>
-    <meta charset="UTF-8">
-    <link rel="icon" href="/favicon.ico">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mappa Carburanti</title>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Eroga · prezzi carburanti</title>
+    <meta
+      name="description"
+      content="I distributori più economici intorno a te o lungo il tuo percorso, con i prezzi ufficiali comunicati al Ministero."
+    />
+    <meta name="theme-color" content="#f3f5f7" />
+    <meta name="color-scheme" content="light dark" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="it_IT" />
+    <meta property="og:title" content="Eroga · prezzi carburanti" />
+    <meta
+      property="og:description"
+      content="I distributori più economici intorno a te o lungo il tuo percorso."
+    />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <link rel="dns-prefetch" href="https://photon.komoot.io" />
+    <link rel="dns-prefetch" href="https://valhalla1.openstreetmap.de" />
+    <script>
+      // Theme before first paint, so a dark-mode user never sees a white flash.
+      try {
+        var t = (JSON.parse(localStorage.getItem('eroga:prefs')) || {}).theme
+      } catch (e) {}
+      var d = t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+      document.documentElement.dataset.theme = d ? 'dark' : 'light'
+      if (/^\/(percorso|route)/.test(location.pathname))
+        document.documentElement.classList.add('boot-route')
+      document.querySelector('meta[name="theme-color"]').content = d ? '#0d1013' : '#f3f5f7'
+      // The map style and its tile index are fetched in parallel with the app, not after it.
+      ;['styles/' + (d ? 'dark' : 'positron'), 'planet'].forEach(function (path) {
+        var link = document.createElement('link')
+        link.rel = 'preload'
+        link.as = 'fetch'
+        link.crossOrigin = 'anonymous'
+        link.href = 'https://tiles.openfreemap.org/' + path
+        document.head.appendChild(link)
+      })
+    </script>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- Painted before the scripts arrive; the app replaces it when it mounts. -->
+      <div class="boot" aria-hidden="true">
+        <div class="boot-bar">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          >
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.34-4.34" />
+          </svg>
+          Cerca città, via o luogo
+        </div>
+      </div>
+    </div>
+    <noscript>Eroga ha bisogno di JavaScript per mostrare la mappa dei prezzi.</noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>
