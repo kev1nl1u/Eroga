@@ -6,9 +6,14 @@ const UPSTREAM = 'https://carburanti.mise.gov.it/ospzApi'
 const TTL_SECONDS = 300
 const TIMEOUT_MS = 25_000
 const MAX_BODY_BYTES = 64 * 1024
+// Data for the app, not pages: search engines that find a URL here should not list it.
+const NOINDEX = { 'X-Robots-Tag': 'noindex' }
 
 function json(status, body, headers = {}) {
-  return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
+  return Response.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store', ...NOINDEX, ...headers },
+  })
 }
 
 async function sha256(text) {
@@ -76,6 +81,7 @@ export async function onRequest({ request, params, waitUntil }) {
   const response = new Response(await upstream.arrayBuffer(), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      ...NOINDEX,
       // The edge keeps it TTL_SECONDS; browsers may reuse a station detail for two minutes.
       'Cache-Control': `public, max-age=${method === 'GET' ? 120 : TTL_SECONDS}`,
     },

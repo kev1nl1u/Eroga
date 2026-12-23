@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /api/
+Disallow: /ospzApi/
+
+Sitemap: https://eroga.lkev.in/sitemap.xml

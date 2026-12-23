@@ -15,6 +15,7 @@ import { MAX_VIEW_DEG2, viewArea } from './lib/areaLoader'
 import { onPinVerdict, pinVerdict, verifyPins } from './lib/pinCheck'
 import { boundsOf, haversineKm } from './lib/geo'
 import { TIER_BEST, TIER_HIGH, TIER_LOW, TIER_MID, pillId } from './map/tiers'
+import { PAGES } from '../seo.config.js'
 
 const prefs = usePrefs()
 const { dark, toggle: toggleTheme } = useTheme(prefs)
@@ -83,7 +84,7 @@ function placed(station) {
 }
 
 const areaEntries = computed(() => {
-  pinTick.value
+  void pinTick.value
   const out = []
   const origin = reference.value
   for (const raw of area.stations.value) {
@@ -114,7 +115,7 @@ const areaVisible = computed(() => {
 })
 
 const routeEntries = computed(() => {
-  pinTick.value
+  void pinTick.value
   const out = []
   for (const hit of planner.hits.value) {
     // Distance along and off the route came from the pin: a wrong pin means a wrong answer.
@@ -404,6 +405,16 @@ function setMode(next) {
   sheet.value?.scrollTop()
   if (next === 'area' && map) area.setView(map.view())
 }
+
+// The tab and the history entries name the page the address bar shows.
+watch(
+  mode,
+  (next) => {
+    const path = next === 'route' ? '/percorso' : '/'
+    document.title = PAGES.find((page) => page.path === path).title
+  },
+  { immediate: true },
+)
 
 const mePlace = (position) => ({
   id: 'me',

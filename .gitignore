@@ -39,3 +39,6 @@ __screenshots__/
 *.timestamp-*-*.mjs
 
 .claude
+
+# Wrangler (local Pages runtime)
+.wrangler

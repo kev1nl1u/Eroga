@@ -4,6 +4,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import { resolveGoogleMapsLink } from './functions/api/_googleMapsLink.js'
+import { seoPlugin } from './seo.config.js'
 
 // Local twin of functions/api/resolve-link.js: Pages Functions don't run under `vite` or `vite preview`.
 function resolveLinkDevPlugin() {
@@ -85,6 +86,7 @@ export default defineConfig({
     vue(),
     resolveLinkDevPlugin(),
     preloadCriticalPlugin(),
+    seoPlugin(),
     ...(process.env.NODE_ENV === 'development' ? [vueDevTools()] : []),
   ],
   server: {

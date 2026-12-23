@@ -51,6 +51,13 @@ Milano–Bologna con 2 km: 4 richieste, ~1 s, stesso identico insieme di distrib
 - `functions/api/resolve-link.js` espande i link brevi di Google Maps seguendo solo redirect verso host Google.
 - Il service worker (`public/sw.js`) rende disponibili offline l'interfaccia e la mappa già vista; prezzi, ricerche e percorsi vanno sempre in rete.
 
+### Indicizzazione
+
+- Due pagine indicizzabili, elencate in `seo.config.js`: `/` (zona) e `/percorso`. La build copia `index.html` in `percorso.html` con titolo, descrizione e URL canonico propri, e genera `sitemap.xml`.
+- Ogni altro indirizzo risponde 404 con `404.html`, che è l'app stessa con `noindex`: un link sbagliato apre comunque la mappa. `/map` e `/route`, gli indirizzi della prima versione, rimandano con un 301 a `/` e `/percorso`.
+- `public/_headers`: asset con hash in cache per un anno, `noindex` sugli indirizzi `*.pages.dev`. Le Functions rispondono con `X-Robots-Tag: noindex`.
+- `index.html` porta i dati strutturati JSON-LD (`WebSite`, `WebApplication`, `SoftwareSourceCode`) e l'anteprima social `public/og.jpg`; `public/llms.txt` descrive l'app ai modelli linguistici.
+
 ## Sviluppo
 
 ```sh
@@ -66,7 +73,7 @@ Node.js `^20.19.0 || >=22.12.0`.
 
 ## Dati e attribuzioni
 
-- Prezzi: © MIMIT, comunicati dai gestori ai sensi del D.Lgs. 32/2023. Eroga non controlla frequenza né qualità degli aggiornamenti.
+- Prezzi: © MIMIT, comunicati dai gestori ai sensi dell'art. 51 della legge 99/2009 e del decreto-legge 5/2023. Eroga non controlla frequenza né qualità degli aggiornamenti.
 - Mappa: © OpenStreetMap contributors, OpenMapTiles, servita da OpenFreeMap.
 - Ricerca: Photon (komoot) e Nominatim su dati OpenStreetMap. Percorsi: Valhalla (FOSSGIS), OSRM.
 - Caratteri: Barlow e Barlow Semi Condensed, SIL Open Font License 1.1 (`src/assets/fonts/OFL.txt`).

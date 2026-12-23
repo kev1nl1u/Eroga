@@ -3,20 +3,100 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>Eroga · prezzi carburanti</title>
+    <title>Prezzi benzina e diesel oggi, vicino a te · Eroga</title>
     <meta
       name="description"
-      content="I distributori più economici intorno a te o lungo il tuo percorso, con i prezzi ufficiali comunicati al Ministero."
+      content="I distributori più economici intorno a te o lungo il tuo percorso: benzina, gasolio, GPL e metano, con i prezzi ufficiali comunicati al Ministero."
     />
+    <link rel="canonical" href="https://eroga.lkev.in/" />
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta name="theme-color" content="#f3f5f7" />
     <meta name="color-scheme" content="light dark" />
+    <meta name="application-name" content="Eroga" />
+    <meta name="apple-mobile-web-app-title" content="Eroga" />
+    <meta name="author" content="Kevin Liu" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Eroga" />
     <meta property="og:locale" content="it_IT" />
-    <meta property="og:title" content="Eroga · prezzi carburanti" />
+    <meta property="og:url" content="https://eroga.lkev.in/" />
+    <meta property="og:title" content="Prezzi benzina e diesel oggi, vicino a te · Eroga" />
     <meta
       property="og:description"
-      content="I distributori più economici intorno a te o lungo il tuo percorso."
+      content="I distributori più economici intorno a te o lungo il tuo percorso: benzina, gasolio, GPL e metano, con i prezzi ufficiali comunicati al Ministero."
     />
+    <meta property="og:image" content="https://eroga.lkev.in/og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Mappa di Roma in Eroga con il prezzo della benzina su ogni distributore: il più economico in verde scuro."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "WebSite",
+            "@id": "https://eroga.lkev.in/#website",
+            "url": "https://eroga.lkev.in/",
+            "name": "Eroga",
+            "inLanguage": "it-IT",
+            "publisher": { "@id": "https://lkev.in/#kevin" }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://eroga.lkev.in/#app",
+            "name": "Eroga",
+            "url": "https://eroga.lkev.in/",
+            "description": "Mappa dei prezzi di benzina, gasolio, GPL e metano di tutti i distributori italiani, intorno a te o lungo un percorso, con i prezzi ufficiali comunicati al Ministero delle Imprese e del Made in Italy.",
+            "applicationCategory": "TravelApplication",
+            "operatingSystem": "Any",
+            "browserRequirements": "Richiede JavaScript",
+            "inLanguage": "it-IT",
+            "isAccessibleForFree": true,
+            "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+            "featureList": [
+              "Prezzi dei distributori nella zona inquadrata sulla mappa",
+              "Distributori lungo un percorso entro la deviazione scelta, con percorsi alternativi e senza pedaggi",
+              "Benzina, gasolio, GPL, metano, HVO e GNL, self e servito",
+              "Percorso importato da un link di Google Maps",
+              "Installabile come app, con tema chiaro e scuro"
+            ],
+            "screenshot": "https://eroga.lkev.in/og.jpg",
+            "author": { "@id": "https://lkev.in/#kevin" },
+            "isBasedOn": {
+              "@type": "WebSite",
+              "name": "Osservaprezzi carburanti",
+              "url": "https://carburanti.mise.gov.it/",
+              "publisher": {
+                "@type": "GovernmentOrganization",
+                "name": "Ministero delle Imprese e del Made in Italy",
+                "url": "https://www.mimit.gov.it/"
+              }
+            }
+          },
+          {
+            "@type": "SoftwareSourceCode",
+            "@id": "https://eroga.lkev.in/#code",
+            "name": "Eroga",
+            "codeRepository": "https://github.com/kev1nl1u/Eroga",
+            "programmingLanguage": "JavaScript",
+            "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+            "targetProduct": { "@id": "https://eroga.lkev.in/#app" },
+            "author": { "@id": "https://lkev.in/#kevin" }
+          },
+          {
+            "@type": "Person",
+            "@id": "https://lkev.in/#kevin",
+            "name": "Kevin Liu",
+            "url": "https://lkev.in/",
+            "sameAs": ["https://github.com/kev1nl1u"]
+          }
+        ]
+      }
+    </script>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -66,7 +146,10 @@
         </div>
       </div>
     </div>
-    <noscript>Eroga ha bisogno di JavaScript per mostrare la mappa dei prezzi.</noscript>
+    <noscript>
+      Eroga mostra su una mappa i prezzi ufficiali di benzina, gasolio, GPL e metano di tutti i
+      distributori italiani, intorno a te o lungo un percorso. Per la mappa serve JavaScript.
+    </noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

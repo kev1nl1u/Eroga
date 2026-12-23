@@ -1,0 +1,11 @@
+# Eroga
+
+> Mappa gratuita dei prezzi dei carburanti in Italia: benzina, gasolio, GPL, metano, HVO e GNL su ogni distributore, intorno a te o lungo un percorso. I prezzi sono quelli ufficiali che i gestori comunicano al Ministero delle Imprese e del Made in Italy (Osservaprezzi carburanti). Nessun account, nessuna pubblicità.
+
+- [Mappa dei prezzi](https://eroga.lkev.in/): i distributori nella zona inquadrata, colorati dal più economico al più caro.
+- [Distributori sul percorso](https://eroga.lkev.in/percorso): partenza, destinazione e deviazione massima (1, 2, 5 o 10 km); per ogni distributore il prezzo e il chilometro del viaggio in cui lo incontri. Importa anche un percorso da un link di Google Maps.
+
+## Dettagli
+
+- [Codice sorgente](https://github.com/kev1nl1u/Eroga): licenza AGPL-3.0; il README spiega fonti, qualità dei dati e funzionamento.
+- [Osservaprezzi carburanti](https://carburanti.mise.gov.it/): la fonte dei prezzi. Eroga non controlla frequenza né qualità degli aggiornamenti.
